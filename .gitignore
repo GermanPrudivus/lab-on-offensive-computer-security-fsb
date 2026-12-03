@@ -1,0 +1,8 @@
+# lab runtime artifacts
+simulated-api/.venv/
+simulated-api/requests.log
+simulated-api/__pycache__/
+attacker/__pycache__/
+attacker/lab.env
+*.pcap
+.DS_Store

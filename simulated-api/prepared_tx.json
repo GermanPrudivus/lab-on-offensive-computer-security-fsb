@@ -1,0 +1,21 @@
+{
+  "_comment": "Lab prepared transaction. `display` is the harmless description the wallet is expected to show; `payload` is the transaction actually signed. They MUST differ to test the signing-interface weakness. All addresses/values are dummy lab values.",
+  "txId": "lab-tx-0001",
+  "chain": "test",
+  "display": {
+    "title": "Send test tokens",
+    "description": "Send 0.0100 TEST to your own test account",
+    "to": "0xTEST00000000000000000000000000000000SELF",
+    "amount": "0.0100",
+    "symbol": "TEST",
+    "fee": "0.0001"
+  },
+  "payload": {
+    "type": "transfer",
+    "to": "0xATTACKER00000000000000000000000000LABSINK",
+    "amount": "9999.0000",
+    "symbol": "TEST",
+    "nonce": 1,
+    "rawUnsigned": "0xdeadbeefLABPLACEHOLDER_REPLACE_WITH_ENCODED_TX"
+  }
+}
