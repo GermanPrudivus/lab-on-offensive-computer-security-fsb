@@ -4,11 +4,25 @@ Mock API for the lab. Logs every request from the test TERA wallet and returns
 a prepared transaction whose shown `display` block does **not** match the
 `payload` actually being signed. Lab use only — no real chain, no real funds.
 
-## Run locally / on the VPS
+## Run locally (foreground, for testing)
 ```bash
 bash run.sh                 # creates .venv, installs deps, serves on :8000
-# HOST=0.0.0.0 PORT=8000 bash run.sh
 ```
+
+## Run persistently on the VPS (start once, survives reboot + crashes)
+Pick one:
+
+**systemd (recommended):**
+```bash
+sudo bash deploy/install-service.sh    # enables + starts on boot, auto-restart
+journalctl -u lab-simulated-api -f     # live logs
+```
+
+**Docker:**
+```bash
+docker compose -f deploy/docker-compose.yml up -d --build   # restart: unless-stopped
+```
+
 Then put Nginx (`nginx/wallet-api.conf`) in front and TLS-terminate with a cert
 your test device trusts.
 

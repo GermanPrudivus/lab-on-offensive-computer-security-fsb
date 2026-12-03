@@ -22,6 +22,21 @@ sudo -E bash 02_run_mitm.sh    # Phase 4+5: ARP + DNS spoof (Ctrl+C to stop)
 sudo -E bash 90_cleanup.sh     # remove NAT, disable forwarding
 ```
 
+## Run it as a hands-off service (start once, it does everything)
+Installs a systemd service that runs NAT -> ARP/DNS spoof, auto-restarts on
+failure, and runs cleanup automatically when stopped.
+
+```bash
+cp lab.env.example lab.env && nano lab.env   # fill in your lab values
+sudo bash deploy/install-service.sh
+sudo systemctl start lab-mitm                # starts the whole chain
+journalctl -u lab-mitm -f                    # watch it live
+sudo systemctl stop lab-mitm                 # stops + auto-runs 90_cleanup.sh
+# sudo systemctl enable lab-mitm             # also run on every boot (optional)
+```
+This is an active attack on the lab network — prefer start/stop over
+enable-on-boot unless you really want it live at every boot.
+
 ## What each piece maps to in the attack doc
 
 | Script / tool            | Phase | Role |
