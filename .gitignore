@@ -3,6 +3,11 @@ simulated-api/.venv/
 simulated-api/requests.log
 simulated-api/__pycache__/
 attacker/__pycache__/
-attacker/lab.env
+attacker/attack/**/__pycache__/
+attacker/tests/__pycache__/
+__pycache__/
+*.pyc
 *.pcap
 .DS_Store
+docs
+attacker/.env
