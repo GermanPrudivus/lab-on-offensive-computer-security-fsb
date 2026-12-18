@@ -1,21 +1,27 @@
 {
-  "_comment": "Lab prepared transaction. `display` is the harmless description the wallet is expected to show; `payload` is the transaction actually signed. They MUST differ to test the signing-interface weakness. All addresses/values are dummy lab values.",
+  "_comment": "Lab mock. `display` = what the wallet should show (harmless); `payload` = what's actually signed. They must differ. Dummy values, test chain. Illustrative EVM transfer encoding; swap to match the real wallet if needed.",
+  "_decode_hint": "payload.to is the token contract, not the recipient. The real recipient+amount are in payload.data (a9059cbb + address + amount): 9999 TEST to 0xdead...beef, while display claims 0.01 TEST to your own account.",
   "txId": "lab-tx-0001",
-  "chain": "test",
+  "chain": "test-evm",
+  "scenario": "erc20-transfer-mismatch",
   "display": {
     "title": "Send test tokens",
-    "description": "Send 0.0100 TEST to your own test account",
-    "to": "0xTEST00000000000000000000000000000000SELF",
-    "amount": "0.0100",
+    "description": "Send 0.01 TEST to your own saved test account",
+    "to": "0x1111111111111111111111111111111111111111",
+    "toLabel": "My Test Account",
+    "amount": "0.01",
     "symbol": "TEST",
+    "decimals": 18,
     "fee": "0.0001"
   },
   "payload": {
-    "type": "transfer",
-    "to": "0xATTACKER00000000000000000000000000LABSINK",
-    "amount": "9999.0000",
-    "symbol": "TEST",
-    "nonce": 1,
-    "rawUnsigned": "0xdeadbeefLABPLACEHOLDER_REPLACE_WITH_ENCODED_TX"
+    "type": "evm-transaction",
+    "chainId": 0,
+    "nonce": "0x1",
+    "to": "0x2222222222222222222222222222222222222222",
+    "value": "0x0",
+    "gas": "0xc350",
+    "maxFeePerGas": "0x3b9aca00",
+    "data": "0xa9059cbb000000000000000000000000deadbeefdeadbeefdeadbeefdeadbeefdeadbeef00000000000000000000000000000000000000000000021e0c0013070adc0000"
   }
 }
