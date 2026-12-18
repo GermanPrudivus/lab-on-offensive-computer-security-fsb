@@ -105,6 +105,13 @@ class LabConfig:
     dns_redirect_spec: str = (
         "PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 53"
     )
+    # SSL strip (third attack): off by default, opt-in via --ssl-strip.
+    enable_ssl_strip: bool = False
+    ssl_strip_listen_port: int = 10000
+    ssl_strip_http_dport: int = 80
+    ssl_strip_upstream_tls: bool = True
+    ssl_strip_verify_upstream: bool = False
+    ssl_strip_secure_cookie: bool = True
 
 
 @dataclass(frozen=True)
@@ -152,6 +159,15 @@ class AttackConfig:
     def validate(self) -> None:
         if "arp_dns" in self.workers and not (self.lab.domain and self.lab.vps_ip):
             raise ConfigError("the ARP/DNS worker needs lab.domain and lab.vps_ip")
+        if "ssl_strip" in self.workers:
+            if not self.lab.enable_ssl_strip:
+                raise ConfigError("the ssl_strip worker requires lab.enable_ssl_strip")
+            if not self.lab.domain:
+                raise ConfigError("the ssl_strip worker needs lab.domain")
+            if not 1024 <= self.lab.ssl_strip_listen_port <= 65535:
+                raise ConfigError(
+                    "lab.ssl_strip_listen_port must be in 1024..65535"
+                )
         if self.discovery.max_targets < 1:
             raise ConfigError("discovery.max_targets must be >= 1")
         if self.discovery.max_targets > self.discovery.max_scan_hosts:

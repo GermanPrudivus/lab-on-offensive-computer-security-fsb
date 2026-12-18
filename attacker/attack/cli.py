@@ -69,7 +69,14 @@ def _settings(
         interface=args.interface,
         expected_subnet=args.expected_subnet,
     )
-    lab = dataclasses.replace(base.lab, domain=args.domain, vps_ip=args.vps_ip)
+    ssl_strip = bool(getattr(args, "ssl_strip", False))
+    lab = dataclasses.replace(
+        base.lab,
+        domain=args.domain,
+        vps_ip=args.vps_ip,
+        enable_ssl_strip=ssl_strip,
+    )
+    workers = base.workers + ("ssl_strip",) if ssl_strip else base.workers
     limits = dataclasses.replace(
         base.limits,
         max_runtime_s=(
@@ -83,6 +90,7 @@ def _settings(
         discovery=discovery,
         lab=lab,
         limits=limits,
+        workers=workers,
         paths=PathsConfig(state_dir=args.state_dir),
     )
 
@@ -270,6 +278,8 @@ def _service_flags(args: argparse.Namespace) -> list[str]:
         flags += ["--max-targets", str(args.max_targets)]
     if args.scan_interval != defaults.scan_interval_s:
         flags += ["--scan-interval", str(args.scan_interval)]
+    if getattr(args, "ssl_strip", False):
+        flags += ["--ssl-strip"]
     return flags
 
 
@@ -318,6 +328,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="optional nmap OS/port hints (does not change targets)",
     )
+    run.add_argument(
+        "--ssl-strip",
+        action="store_true",
+        help="also run the SSL-strip worker (HTTP->HTTPS downgrade; lab use)",
+    )
     run.add_argument("--dry-run", action="store_true", help="zero mutations/workers")
     run.add_argument("--max-runtime", type=float, default=None, help="seconds")
     run.add_argument("--run-id", default=None)
@@ -355,6 +370,11 @@ def build_parser() -> argparse.ArgumentParser:
     service.add_argument("--unit", default="arp-attack")
     service.add_argument("--python", default=sys.executable)
     service.add_argument("--authorized", action="store_true")
+    service.add_argument(
+        "--ssl-strip",
+        action="store_true",
+        help="install the service with the SSL-strip worker enabled",
+    )
     service.set_defaults(func=cmd_service)
     return parser
 

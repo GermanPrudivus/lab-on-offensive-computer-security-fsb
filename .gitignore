@@ -11,3 +11,9 @@ __pycache__/
 .DS_Store
 docs
 attacker/.env
+
+# demo-lab: scripts are committed; runtime artifacts are not
+demo-lab/certs/
+demo-lab/*.log
+demo-lab/*.pid
+demo-lab/__pycache__/

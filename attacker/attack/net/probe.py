@@ -309,7 +309,9 @@ class LinuxNetworkProbe:
 
     def collect(self) -> list[NetworkSnapshot]:
         routes = json.loads(_run(["ip", "-j", "-4", "route", "show", "default"], self.timeout_s) or "[]")
-        addrs = json.loads(_run(["ip", "-j", "-4", "addr", "show"], self.timeout_s) or "[]")
+        # No -4 here: on some iproute2 versions -4 omits the link-layer
+        # "address" (MAC) from the JSON; the parser already filters to IPv4.
+        addrs = json.loads(_run(["ip", "-j", "addr", "show"], self.timeout_s) or "[]")
         return snapshots_from_ip_json(routes, addrs)
 
 
