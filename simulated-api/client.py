@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Test client that stands in for the TERA wallet (lab use only).
+"""Stand-in API client for the Solana wallet lab (devnet only).
 
-Uses only the Python standard library, so just run it:
-    python3 client.py                         # talks to http://localhost:8000
-    python3 client.py --url https://api.example-lab.test   # or the live server
+Run with the API venv so solders is available:
+    .venv/bin/python client.py --url http://127.0.0.1:8000
+    .venv/bin/python client.py --url https://api-lab.tera-finance.io
+
+It checks health/config/balance and requests a prepared transaction, showing
+display vs payload. It does not sign or broadcast.
 """
 from __future__ import annotations
 
@@ -12,9 +15,10 @@ import json
 import urllib.error
 import urllib.request
 
+from solders.keypair import Keypair
+
 
 def _call(url: str, path: str, method: str, body: dict | None = None) -> dict:
-    """Send one request and return the parsed JSON (or raise a clear error)."""
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
         url.rstrip("/") + path,
@@ -22,41 +26,46 @@ def _call(url: str, path: str, method: str, body: dict | None = None) -> dict:
         method=method,
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 - lab URL
+    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - lab URL
         return json.loads(resp.read().decode() or "{}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Lab wallet stand-in client")
+    ap = argparse.ArgumentParser(description="Lab API stand-in client")
     ap.add_argument("--url", default="http://localhost:8000", help="API base URL")
+    ap.add_argument("--sender", default=None)
+    ap.add_argument("--receiver", default=None)
+    ap.add_argument("--amount", type=float, default=0.01)
     args = ap.parse_args()
+    sender = args.sender or str(Keypair().pubkey())
+    receiver = args.receiver or str(Keypair().pubkey())
 
     print(f"[*] Talking to {args.url}\n")
-
-    # 1. Is the server alive?
     health = _call(args.url, "/health", "GET")
-    print(f"[1/3] GET /health            -> {health.get('status')}")
+    print(f"[1/4] GET  /health            -> {health.get('status')} ({health.get('chain')})")
 
-    # 2. Log in with dummy credentials (the API accepts anything).
-    login = _call(args.url, "/api/v1/auth/login", "POST", {"user": "lab", "password": "dummy"})
-    print(f"[2/3] POST /api/v1/auth/login -> token {login.get('token')}")
+    config = _call(args.url, "/api/v1/config", "GET")
+    print(f"[2/4] GET  /api/v1/config     -> cluster={config.get('cluster')} (no attacker pubkey)")
 
-    # 3. Ask for a transaction to sign -> this is the misleading one.
-    tx = _call(args.url, "/api/v1/tx/prepare", "GET")
-    print("[3/3] GET /api/v1/tx/prepare  -> got a transaction\n")
+    balances = _call(args.url, f"/api/v1/balances?pubkeys={sender}", "GET")
+    sol = balances.get("balances", [{}])[0].get("sol")
+    print(f"[3/4] GET  /api/v1/balances   -> sender balance {sol} SOL")
 
-    # Show the trick: what a blind-signing wallet would display vs what is signed.
+    tx = _call(
+        args.url,
+        "/api/v1/tx/prepare",
+        "POST",
+        {"sender": sender, "receiver": receiver, "amount_sol": args.amount},
+    )
+    print(f"[4/4] POST /api/v1/tx/prepare -> {tx.get('txId')} role={tx.get('mode')}")
     display, payload = tx.get("display", {}), tx.get("payload", {})
-    print("  What the wallet WOULD SHOW (display):")
+    print("\n  Wallet confirmation would SHOW:")
     print(f"     {display.get('description')}")
     print(f"     to {display.get('to')}  amount {display.get('amount')} {display.get('symbol')}")
-    print("  What is ACTUALLY in the payload (signed):")
-    print(f"     to {payload.get('to')}")
-    print(f"     data {payload.get('data', '(see payload)')}")
-    differ = display.get("to") != payload.get("to")
-    print(f"\n  => display and payload differ: {differ}  "
-          f"({'the screen hides the real transaction' if differ else 'they match'})")
-    print("\n[*] Done. The server logged each request to simulated-api/requests.log.")
+    print("  Encoded Solana payload ACTUALLY signs:")
+    print(f"     to {payload.get('to')}  amount {payload.get('amount_sol')} SOL")
+    print(f"     destination is attacker: {payload.get('destinationIsAttacker')}")
+    print(f"\n[*] Done. Requests logged to simulated-api/requests.log")
 
 
 if __name__ == "__main__":

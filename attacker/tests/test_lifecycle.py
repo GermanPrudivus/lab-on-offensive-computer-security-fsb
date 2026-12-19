@@ -324,6 +324,25 @@ class DegradedAndRecoveryTests(LifecycleTestCase):
         self.assertIn("not forwarded", harness.output())
 
 
+class AutoIpTests(LifecycleTestCase):
+    def test_attack_ip_is_auto_detected_from_pinned_interface(self) -> None:
+        harness = self.harness(
+            cfg=config(self.state_dir, vps_ip="", scan_interval_s=5),
+            probe_candidates=[snapshot(ipv6_address="2001:db8::3")],
+        )
+        controller = harness.to_running()
+        self.assertEqual(controller.attack_ip, "192.168.48.10")
+        worker = controller._make_arp_worker()
+        self.assertEqual(worker.params.vps_ip, "192.168.48.10")
+        self.assertEqual(worker.params.ipv6_address, "2001:db8::3")
+        self.assertIn("IPv6 present", harness.output())
+
+    def test_explicit_vps_ip_override_is_used(self) -> None:
+        harness = self.harness()
+        controller = harness.to_running()
+        self.assertEqual(controller.attack_ip, "203.0.113.10")
+
+
 class PreflightTests(LifecycleTestCase):
     def test_lock_contention_stops_before_any_change(self) -> None:
         harness = self.harness(lock_fail=True)

@@ -1,6 +1,5 @@
-# One-command persistent run of the simulated API (alternative to systemd).
+# Persistent local/VPS run (normal role by default; set API_ROLE=attacker for a fake copy).
 #   docker compose -f deploy/docker-compose.yml up -d --build
-# restart: unless-stopped  -> comes back on boot and after crashes.
 services:
   lab-api:
     build:
@@ -10,7 +9,13 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
+    environment:
+      - API_ROLE=${API_ROLE:-normal}
+      - ATTACKER_PUBKEY=${ATTACKER_PUBKEY:-}
+      - SOLANA_CLUSTER=${SOLANA_CLUSTER:-devnet}
+      - SOLANA_RPC_URL=${SOLANA_RPC_URL:-https://api.devnet.solana.com}
     volumes:
-      # edit the prepared transaction without rebuilding (re-read per request)
-      - ../prepared_tx.json:/app/prepared_tx.json:ro
-      - ../requests.log:/app/requests.log
+      - lab-state:/app/state
+
+volumes:
+  lab-state:

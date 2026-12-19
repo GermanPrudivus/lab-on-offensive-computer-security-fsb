@@ -21,6 +21,7 @@ from .probe import (
     neighbor_mac_from_ip_json,
     parse_macos_ifconfig,
     parse_macos_route,
+    routable_ipv6,
     snapshot_from_macos,
     snapshots_from_ip_json,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "neighbor_mac_from_ip_json",
     "parse_macos_ifconfig",
     "parse_macos_route",
+    "routable_ipv6",
     "snapshot_from_macos",
     "snapshots_from_ip_json",
 ]

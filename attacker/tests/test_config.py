@@ -22,8 +22,9 @@ from attack.errors import ConfigError
 class SettingsTests(unittest.TestCase):
     def test_defaults_live_in_code(self) -> None:
         cfg = default_settings()
-        self.assertTrue(cfg.lab.domain)
-        self.assertTrue(cfg.lab.vps_ip)
+        self.assertEqual(cfg.lab.domain, "api-lab.tera-finance.io")
+        self.assertEqual(cfg.lab.vps_ip, "")  # auto-detected from pinned interface
+        self.assertEqual(cfg.lab.ssl_strip_upstream_port, 443)
         self.assertEqual(cfg.workers, ("forwarding", "arp_dns"))
         self.assertEqual(cfg.discovery.max_targets, 32)
         self.assertIsNone(cfg.network.interface)
@@ -50,6 +51,8 @@ class SettingsTests(unittest.TestCase):
     def test_arp_worker_needs_lab_domain(self) -> None:
         with self.assertRaises(ConfigError):
             build_settings(lab=LabConfig(domain="", vps_ip=""))
+        cfg = build_settings(lab=LabConfig(domain="api-lab.tera-finance.io", vps_ip=""))
+        self.assertEqual(cfg.lab.vps_ip, "")
 
     def test_no_configuration_file_is_loaded(self) -> None:
         self.assertFalse(any(hasattr(AttackConfig, name) for name in ("load", "from_file")))

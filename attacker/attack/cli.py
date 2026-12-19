@@ -1,11 +1,11 @@
 """Command-line interface. One attack command, plus recovery/service.
 
-    sudo attack.py --authorized            # detect network + discover + attack all
-    sudo attack.py --authorized --preview  # read-only: show network/targets, exit
-    sudo attack.py --authorized --fingerprint  # optional nmap hints, then attack
-    sudo attack.py restore                 # restore a crash journal
-    sudo attack.py service install --authorized
-    sudo attack.py service uninstall
+    sudo attack --authorized               # detect network + discover + attack all
+    sudo attack --authorized --preview     # read-only: show network/targets, exit
+    sudo attack --authorized --fingerprint # optional nmap hints, then attack
+    sudo attack restore                    # restore a crash journal
+    sudo attack service install --authorized
+    sudo attack service uninstall
 
 `--preview` is the same detection/discovery path without any mutation or worker.
 `--dry-run` runs the lifecycle with mutations and workers disabled.
@@ -73,8 +73,12 @@ def _settings(
     lab = dataclasses.replace(
         base.lab,
         domain=args.domain,
-        vps_ip=args.vps_ip,
+        vps_ip=args.vps_ip or "",
         enable_ssl_strip=ssl_strip,
+        ssl_strip_upstream_port=(
+            getattr(args, "ssl_strip_upstream_port", None)
+            or base.lab.ssl_strip_upstream_port
+        ),
     )
     workers = base.workers + ("ssl_strip",) if ssl_strip else base.workers
     limits = dataclasses.replace(
@@ -267,7 +271,7 @@ def _service_flags(args: argparse.Namespace) -> list[str]:
     flags = ["--state-dir", args.state_dir]
     if args.domain != DEFAULT_DOMAIN:
         flags += ["--domain", args.domain]
-    if args.vps_ip != DEFAULT_VPS_IP:
+    if args.vps_ip:
         flags += ["--vps-ip", args.vps_ip]
     if args.interface:
         flags += ["--interface", args.interface]
@@ -280,6 +284,8 @@ def _service_flags(args: argparse.Namespace) -> list[str]:
         flags += ["--scan-interval", str(args.scan_interval)]
     if getattr(args, "ssl_strip", False):
         flags += ["--ssl-strip"]
+    if getattr(args, "ssl_strip_upstream_port", None):
+        flags += ["--ssl-strip-upstream-port", str(args.ssl_strip_upstream_port)]
     return flags
 
 
@@ -299,7 +305,17 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     defaults = default_settings()
     p.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     p.add_argument("--domain", default=DEFAULT_DOMAIN)
-    p.add_argument("--vps-ip", default=DEFAULT_VPS_IP)
+    p.add_argument(
+        "--vps-ip",
+        default=None,
+        help="optional override; default is the auto-detected Kali interface IP",
+    )
+    p.add_argument(
+        "--ssl-strip-upstream-port",
+        type=int,
+        default=None,
+        help="attacker API HTTPS port upstream of the strip proxy (default 443)",
+    )
     p.add_argument("--interface", default=None, help="optional interface pin")
     p.add_argument("--expected-subnet", default=None, help="optional subnet pin")
     p.add_argument("--max-targets", type=int, default=defaults.discovery.max_targets)

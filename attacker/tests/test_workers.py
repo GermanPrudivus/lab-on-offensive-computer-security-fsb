@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import socket
 import threading
 import time
 import unittest
@@ -11,6 +12,8 @@ from attack.workers import (
     Supervisor,
     ThreadedWorker,
 )
+from attack.workers.scapy_engine import select_dns_answer
+from attack.workers.strip_engine import _bind_listener
 
 from .helpers import FakeFactory, FakeHost, FakeWorker
 
@@ -143,6 +146,37 @@ class ForwardingWorkerTests(unittest.TestCase):
         health = worker.health(clock.now(), 10)
         self.assertFalse(health.ok)
         self.assertIn("rule missing", health.detail)
+
+
+class DnsAnswerTests(unittest.TestCase):
+    def test_a_always_returns_kali_ipv4(self) -> None:
+        self.assertEqual(select_dns_answer(1, "10.0.0.3"), ("A", "10.0.0.3"))
+
+    def test_aaaa_returns_ipv6_when_present_else_nodata(self) -> None:
+        self.assertEqual(
+            select_dns_answer(28, "10.0.0.3", "2001:db8::3"),
+            ("AAAA", "2001:db8::3"),
+        )
+        self.assertEqual(
+            select_dns_answer(28, "10.0.0.3", ""), ("NODATA", "")
+        )
+
+    def test_other_qtypes_are_not_spoofed(self) -> None:
+        self.assertIsNone(select_dns_answer(15, "10.0.0.3", "2001:db8::3"))
+
+
+class StripListenerTests(unittest.TestCase):
+    def test_bind_listener_dual_stack_or_ipv4(self) -> None:
+        sock = _bind_listener("0.0.0.0", 0)
+        try:
+            self.assertIn(sock.family, (socket.AF_INET, socket.AF_INET6))
+        finally:
+            sock.close()
+        sock6 = _bind_listener("::", 0)
+        try:
+            self.assertEqual(sock6.family, socket.AF_INET6)
+        finally:
+            sock6.close()
 
 
 if __name__ == "__main__":

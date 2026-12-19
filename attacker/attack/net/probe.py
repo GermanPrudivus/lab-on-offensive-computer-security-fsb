@@ -31,6 +31,7 @@ class NetworkSnapshot:
     gateway: str
     link_mac: str
     gateway_mac: str = ""
+    ipv6_address: str = ""
     route_metric: int = 0
     operstate: str = "unknown"
 
@@ -53,6 +54,7 @@ class NetworkSnapshot:
             f"iface={self.interface} addr={self.address}/{self.prefixlen} "
             f"subnet={self.subnet} gw={self.gateway} "
             f"gw_mac={self.gateway_mac or 'unknown'} mac={self.link_mac} "
+            f"ipv6={self.ipv6_address or 'none'} "
             f"ifindex={self.ifindex} metric={self.route_metric}"
         )
 
@@ -66,6 +68,7 @@ class NetworkSnapshot:
             "gateway": self.gateway,
             "link_mac": self.link_mac,
             "gateway_mac": self.gateway_mac,
+            "ipv6_address": self.ipv6_address,
             "route_metric": self.route_metric,
             "operstate": self.operstate,
             "network_id": self.network_id,
@@ -97,13 +100,36 @@ def _interface_addresses(addrs: list[dict[str, Any]]) -> dict[str, dict[str, Any
             for a in entry.get("addr_info", [])
             if a.get("family") == "inet" and a.get("local") and a.get("prefixlen") is not None
         ]
+        ipv6 = [
+            str(a["local"])
+            for a in entry.get("addr_info", [])
+            if a.get("family") == "inet6" and a.get("local")
+        ]
         index[entry["ifname"]] = {
             "ifindex": int(entry.get("ifindex", 0)),
             "mac": str(entry.get("address", "")).lower(),
             "operstate": str(entry.get("operstate", "unknown")).lower(),
             "ipv4": ipv4,
+            "ipv6": ipv6,
         }
     return index
+
+
+def routable_ipv6(addresses: list[str]) -> str:
+    """Pick a usable non-link-local IPv6 address (global preferred, then ULA)."""
+    candidates: list[ipaddress.IPv6Address] = []
+    for raw in addresses:
+        try:
+            addr = ipaddress.IPv6Address(str(raw).split("%", 1)[0])
+        except ValueError:
+            continue
+        if addr.is_link_local or addr.is_loopback or addr.is_multicast or addr.is_unspecified:
+            continue
+        candidates.append(addr)
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda addr: (not addr.is_global, str(addr)))
+    return str(candidates[0])
 
 
 def snapshots_from_ip_json(
@@ -143,6 +169,7 @@ def snapshots_from_ip_json(
                 subnet=subnet,
                 gateway=gateway,
                 link_mac=info["mac"],
+                ipv6_address=routable_ipv6(info.get("ipv6", [])),
                 route_metric=int(route.get("metric", 0)),
                 operstate=str(info["operstate"]),
             )
@@ -185,6 +212,9 @@ def parse_macos_ifconfig(text: str) -> dict[str, Any] | None:
     )
     if not inet_match:
         return None
+    inet6_values = re.findall(
+        r"^\s*inet6\s+([0-9a-fA-F:]+)(?:%|\s|$)", text, re.MULTILINE
+    )
     status_match = re.search(r"^\s*status:\s*(\S+)\s*$", text, re.MULTILINE)
     status = (status_match.group(1) if status_match else "unknown").lower()
     if "UP" not in flags or status == "inactive":
@@ -203,6 +233,7 @@ def parse_macos_ifconfig(text: str) -> dict[str, Any] | None:
         "prefixlen": prefixlen,
         "mac": mac_match.group(1).lower() if mac_match else "",
         "operstate": status,
+        "ipv6_address": routable_ipv6(inet6_values),
     }
 
 
@@ -226,6 +257,7 @@ def snapshot_from_macos(route_text: str, ifconfig_text: str) -> NetworkSnapshot 
         subnet=str(subnet_of(info["address"], info["prefixlen"])),
         gateway=gateway,
         link_mac=info["mac"],
+        ipv6_address=info.get("ipv6_address", ""),
         operstate=info["operstate"],
     )
 

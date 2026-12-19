@@ -10,6 +10,7 @@ from attack.net import (
     neighbor_mac_from_arp_text,
     neighbor_mac_from_ip_json,
     parse_macos_route,
+    routable_ipv6,
     snapshot_from_macos,
     snapshots_from_ip_json,
 )
@@ -190,6 +191,34 @@ class NetworkResolverTests(unittest.TestCase):
     def test_down_interface_is_not_usable(self) -> None:
         result = self.resolve([snapshot(operstate="down")])
         self.assertEqual(result.status, NetworkStatus.NONE)
+
+
+class IPv6ParsingTests(unittest.TestCase):
+    def test_routable_ipv6_skips_link_local_and_prefers_global(self) -> None:
+        self.assertEqual(
+            routable_ipv6(["fe80::1", "fd00::5", "2001:db8::9"]),
+            "2001:db8::9",
+        )
+        self.assertEqual(routable_ipv6(["fe80::1", "::1"]), "")
+
+    def test_linux_addr_json_captures_ipv6(self) -> None:
+        addrs = [dict(ADDRS[0])]
+        addrs[0]["addr_info"] = [
+            {"family": "inet", "local": "10.10.4.9", "prefixlen": 22},
+            {"family": "inet6", "local": "2001:db8::42", "prefixlen": 64},
+            {"family": "inet6", "local": "fe80::1", "prefixlen": 64},
+        ]
+        candidates = snapshots_from_ip_json(ROUTES, addrs)
+        self.assertEqual(candidates[0].ipv6_address, "2001:db8::42")
+
+    def test_macos_ifconfig_captures_ipv6(self) -> None:
+        text = IFCONFIG_TEXT.replace(
+            "inet6 fe80::1058:6718:22c5:79b0%en0 prefixlen 64 secured scopeid 0xb",
+            "inet6 fe80::1058:6718:22c5:79b0%en0 prefixlen 64 secured scopeid 0xb\n"
+            "\tinet6 2001:db8::99 prefixlen 64 autoconf secured",
+        )
+        snap = snapshot_from_macos(ROUTE_TEXT, text)
+        self.assertEqual(snap.ipv6_address, "2001:db8::99")
 
 
 if __name__ == "__main__":

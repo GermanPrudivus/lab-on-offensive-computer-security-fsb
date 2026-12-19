@@ -313,6 +313,39 @@ def _handle_connection(
             pass
 
 
+def _bind_listener(host: str, port: int) -> socket.socket:
+    """Create a listening socket, dual-stack when IPv6 is available."""
+    want_dual = host in ("", "0.0.0.0", "::")
+    if want_dual or ":" in host:
+        ipv6: socket.socket | None = None
+        try:
+            ipv6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            ipv6.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                ipv6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            except OSError:
+                pass
+            ipv6.bind(("::" if want_dual else host, port))
+            return ipv6
+        except OSError as exc:
+            if ipv6 is not None:
+                ipv6.close()
+            if not want_dual:
+                raise WorkerError(
+                    f"ssl_strip could not bind [{host}]:{port}: {exc}"
+                ) from exc
+    ipv4 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    ipv4.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        ipv4.bind((host if host != "::" else "0.0.0.0", port))
+    except OSError as exc:
+        ipv4.close()
+        raise WorkerError(
+            f"ssl_strip could not bind {host}:{port}: {exc}"
+        ) from exc
+    return ipv4
+
+
 def run_strip_proxy(
     params: StripParams,
     stop_event: threading.Event,
@@ -327,15 +360,7 @@ def run_strip_proxy(
     """
     import time
 
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        listener.bind((params.listen_host, params.listen_port))
-    except OSError as exc:
-        listener.close()
-        raise WorkerError(
-            f"ssl_strip could not bind {params.listen_host}:{params.listen_port}: {exc}"
-        ) from exc
+    listener = _bind_listener(params.listen_host, params.listen_port)
     listener.listen(64)
     listener.settimeout(params.accept_timeout_s)
     heartbeat()

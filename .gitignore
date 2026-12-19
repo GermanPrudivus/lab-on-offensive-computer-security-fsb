@@ -1,7 +1,13 @@
 # lab runtime artifacts
 simulated-api/.venv/
 simulated-api/requests.log
+simulated-api/attacker-events.log
+simulated-api/.env
+simulated-api/attacker-wallet.json
+simulated-api/certs/
 simulated-api/__pycache__/
+simulated-api/.pytest_cache/
+attacker/.env
 attacker/__pycache__/
 attacker/attack/**/__pycache__/
 attacker/tests/__pycache__/
@@ -10,10 +16,17 @@ __pycache__/
 *.pcap
 .DS_Store
 docs
-attacker/.env
 
-# demo-lab: scripts are committed; runtime artifacts are not
+# demo-lab runtime artifacts (scripts are committed)
+demo-lab/state/
 demo-lab/certs/
 demo-lab/*.log
 demo-lab/*.pid
 demo-lab/__pycache__/
+
+# Flutter build/runtime artifacts
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.env

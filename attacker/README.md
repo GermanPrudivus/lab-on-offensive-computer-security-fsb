@@ -15,8 +15,12 @@ trick only succeeds on devices that actually use the spoofed API domain.
 
 ## Scope and authorization
 
-- Only the **local IPv4 subnet** of the internet-facing interface. Never public
-  internet addresses, never another network, never IPv6.
+- ARP/DNS poisoning applies to the **local IPv4 subnet** of the internet-facing
+  interface. Never public internet addresses and never another network.
+- IPv6: AAAA queries for the target domain are answered with Kali's routable
+  IPv6 when the pinned interface has one (else NOERROR/NODATA); attacker API +
+  strip proxy bind dual-stack. No IPv6 NDP poisoning/forwarding is implemented,
+  so other IPv6 traffic can bypass the IPv4 MITM — documented and reported.
 - `attack` (attack) and `service install` require the explicit `--authorized` flag.
   Use it only on an isolated local network you own or are explicitly authorized
   to test.
@@ -26,7 +30,7 @@ trick only succeeds on devices that actually use the spoofed API domain.
 
 ```bash
 cd attacker
-cp .env.example .env                 # optional lab values (domain, VPS IP, state dir)
+cp .env.example .env                 # optional lab values (domain, state dir)
 
 python3 attack network                # auto-detected interface IP/MAC/gateway
 python3 attack discover               # read-only: all devices on the local subnet
@@ -46,8 +50,8 @@ Attack values live in `attacker/.env` (gitignored) with fallbacks in
 
 | Variable | Meaning |
 | --- | --- |
-| `ATTACK_DOMAIN` | wallet API hostname to spoof |
-| `ATTACK_VPS_IP` | lab VPS running the simulated API |
+| `ATTACK_DOMAIN` | wallet API hostname to spoof (default `api-lab.tera-finance.io`) |
+| `ATTACK_VPS_IP` | optional override; default = auto-detected pinned interface IPv4 |
 | `ATTACK_STATE_DIR` | status/journal/lock directory |
 | `ATTACK_NAME` | attack label |
 
@@ -59,9 +63,13 @@ Optional one-run overrides (defaults come from the env file/code):
 
 ```bash
 sudo python3 attack --authorized \
-  --vps-ip 203.0.113.10 \
-  --domain api.example-lab.test \
+  --domain api-lab.tera-finance.io \
   --max-targets 32
+
+# SSL strip (ARP + DNS spoof + HTTPS->HTTP downgrade for an HTTP-first client):
+sudo python3 attack --authorized --ssl-strip
+# Optional test override (normal default is auto-detected Kali IP):
+#   --vps-ip 10.0.0.3
 ```
 
 Operations only:
@@ -95,7 +103,8 @@ attacker/
     observe/                 packets.py (bounded metadata + verdicts)
     state/                   host.py (iptables/sysctl), journal.py, lock.py
     workers/                 base.py, supervisor.py, forwarding.py,
-                             arp_dns.py, scapy_engine.py
+                             arp_dns.py, scapy_engine.py,
+                             ssl_strip.py, strip_engine.py
     ui/                      reporter.py
   tests/                     stdlib unittest suite
 ```
@@ -109,9 +118,15 @@ attacker/
 3. `targets/discovered.py` keeps a bounded target set (`discovery.max_targets`,
    default 32) and reports added/removed/IP-reassigned devices.
 4. `workers/arp_dns.py` + `scapy_engine.py` poison all current targets and
-   answer the wallet API domain for all of them. Devices without the app simply
-   ignore it; the request path only changes for devices that use that domain.
-5. If the target set changes, the old worker is stopped and joined first, then a
+   answer the wallet API domain for all of them. `A` queries get Kali's IPv4;
+   `AAAA` gets Kali's routable IPv6 if present else NOERROR/NODATA. Devices
+   without the app simply ignore it; the request path only changes for devices
+   that use that domain.
+5. With `--ssl-strip`, `workers/strip_engine.py` is a transparent HTTP proxy
+   (:10000 with iptables :80 REDIRECT) that fetches the upstream over TLS
+   (`verify_upstream=False`) and rewrites `https://`→`http://` redirects/bodies
+   and strips HSTS/Secure cookies, keeping an HTTP-first client on cleartext.
+6. If the target set changes, the old worker is stopped and joined first, then a
    new worker is started for the current set. Removed devices get their gateway
    mapping restored by the old worker's exit path.
 
@@ -155,7 +170,7 @@ forwarded only when a correlated forwarded copy appears on the expected interfac
 
 ## Status and recovery
 
-`state_dir` (default `/var/lib/attack`, override with `--state-dir`) contains
+`state_dir` (default `/var/lib/arp-attack`, override with `--state-dir`) contains
 `status.json`, `change-journal.json`, and `attack.lock`. A resolved journal is
 archived on the next start; an unresolved journal blocks startup. After a hard
 crash:
@@ -174,18 +189,26 @@ cd attacker
 python3 -m unittest discover -s tests -t . -v
 ```
 
-83 stdlib tests with a controlled clock and injected host/discovery/worker
+93 stdlib tests with a controlled clock and injected host/discovery/worker
 fixtures: discovery filters, target add/remove/MAC reassignment, retry
 exhaustion, dry-run zero mutations, multi-target worker replacement, worker
 failure/bounded recovery, overlap refusal, idle shutdown, bounded retention,
-pre-existing forwarding/rule preservation, concurrent-change reporting, and
-unresolved-journal startup blocking.
+pre-existing forwarding/rule preservation, concurrent-change reporting,
+unresolved-journal startup blocking, auto attack IP, DNS A/AAAA handling,
+IPv6 parsing and dual-stack strip listener.
 
 ## Honest limitations
 
-- No SSL stripping; HTTPS/certificate-validating wallets are expected to reject
-  substitution. No wallet-signing success is demonstrated by this tool.
-- IPv4/ARP only; no IPv6 Neighbor Discovery.
+- SSL stripping only works against a client that starts on `http://` and follows
+  redirects without HSTS preload/certificate pinning. An HTTPS-first wallet
+  defeats it; record that as a blocked result. No wallet-signing success is
+  demonstrated by the tool itself.
+- IPv4 ARP; DNS AAAA is handled as above, but no IPv6 Neighbor Discovery/NDP
+  poisoning or forwarding is implemented. The strip proxy and attacker API can
+  bind dual-stack, but the iptables :80 REDIRECT is IPv4-only (no ip6tables
+  redirect); test and report what IPv6 traffic is/isn't intercepted.
+- The `demo-lab` isolated netns harness needs `ATTACK_LAB_IGNORE_FORWARDING_CHECK=1`
+  because intercepted DNS/stripped HTTP traffic is not forwarded (off by default).
 - Discovery targets every device on the local subnet. Optional nmap hints
   (`--fingerprint`) can suggest OS/vendor/ports, but they do not prove a
   device is a phone, own it, or run the app.

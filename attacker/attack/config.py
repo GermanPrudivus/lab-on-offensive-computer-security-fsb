@@ -5,8 +5,9 @@ Lab-specific values come from environment variables or ``attacker/.env`` (see
 them for one run. Nothing about the attacked device is configured: the attack
 discovers every device on the pinned local subnet.
 
-This only ever operates on the local subnet of the internet-facing interface —
-never public/internet addresses and never IPv6.
+ARP/DNS poisoning operates on the local IPv4 subnet of the internet-facing
+interface — never public/internet addresses. IPv6 AAAA queries are answered per
+policy in workers/scapy_engine.py; no IPv6 NDP/forwarding is implemented.
 """
 
 from __future__ import annotations
@@ -72,8 +73,8 @@ def load_env_file(path: str | os.PathLike[str] | None = None) -> pathlib.Path | 
 load_env_file()
 
 # --- attack defaults (from .env/environment, falling back to code) ------------
-DEFAULT_DOMAIN = os.environ.get("ATTACK_DOMAIN", "api.example-lab.test")
-DEFAULT_VPS_IP = os.environ.get("ATTACK_VPS_IP", "203.0.113.10")
+DEFAULT_DOMAIN = os.environ.get("ATTACK_DOMAIN", "api-lab.tera-finance.io")
+DEFAULT_VPS_IP = os.environ.get("ATTACK_VPS_IP", "")
 DEFAULT_STATE_DIR = os.environ.get("ATTACK_STATE_DIR", "/var/lib/arp-attack")
 DEFAULT_ATTACK_NAME = os.environ.get("ATTACK_NAME", "arp-attack")
 
@@ -109,6 +110,7 @@ class LabConfig:
     enable_ssl_strip: bool = False
     ssl_strip_listen_port: int = 10000
     ssl_strip_http_dport: int = 80
+    ssl_strip_upstream_port: int = 443
     ssl_strip_upstream_tls: bool = True
     ssl_strip_verify_upstream: bool = False
     ssl_strip_secure_cookie: bool = True
@@ -157,8 +159,8 @@ class AttackConfig:
     workers: tuple[str, ...] = ("forwarding", "arp_dns")
 
     def validate(self) -> None:
-        if "arp_dns" in self.workers and not (self.lab.domain and self.lab.vps_ip):
-            raise ConfigError("the ARP/DNS worker needs lab.domain and lab.vps_ip")
+        if "arp_dns" in self.workers and not self.lab.domain:
+            raise ConfigError("the ARP/DNS worker needs lab.domain")
         if "ssl_strip" in self.workers:
             if not self.lab.enable_ssl_strip:
                 raise ConfigError("the ssl_strip worker requires lab.enable_ssl_strip")
@@ -167,6 +169,10 @@ class AttackConfig:
             if not 1024 <= self.lab.ssl_strip_listen_port <= 65535:
                 raise ConfigError(
                     "lab.ssl_strip_listen_port must be in 1024..65535"
+                )
+            if not 1 <= self.lab.ssl_strip_upstream_port <= 65535:
+                raise ConfigError(
+                    "lab.ssl_strip_upstream_port must be in 1..65535"
                 )
         if self.discovery.max_targets < 1:
             raise ConfigError("discovery.max_targets must be >= 1")

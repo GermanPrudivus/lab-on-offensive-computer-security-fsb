@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start the simulated wallet API (lab use only).
+# Start the simulated wallet API locally (lab/devnet use only).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -10,8 +10,15 @@ fi
 source .venv/bin/activate
 pip install -q -r requirements.txt
 
+if [ -f .env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
+
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8000}"
-echo "[*] Simulated API on http://${HOST}:${PORT}  (behind Nginx on the VPS)"
-echo "[*] Requests are logged to $(pwd)/requests.log"
+echo "[*] Simulated API role=${API_ROLE:-normal} on http://${HOST}:${PORT}"
+echo "[*] Requests logged to $(pwd)/${LOG_FILE:-requests.log}"
 exec uvicorn main:app --host "$HOST" --port "$PORT"
