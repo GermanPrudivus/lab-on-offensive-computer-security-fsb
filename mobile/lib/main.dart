@@ -127,22 +127,6 @@ class _WalletHomePageState extends State<WalletHomePage> {
     }
   }
 
-  Future<void> _reconnect() async {
-    setState(() {
-      _error = null;
-      _config = null;
-      _prepared = null;
-      _result = null;
-      _activity = 'Reconnecting with a fresh DNS query…';
-    });
-    _api.reconnect();
-    await _loadConfig();
-    await _refreshBalances();
-    if (mounted) {
-      setState(() => _activity = 'Reconnected (fresh DNS query)');
-    }
-  }
-
   Future<void> _prepareTransaction() async {
     if (_wallets == null) return;
     final amount = double.tryParse(_amountController.text.trim());
@@ -269,12 +253,6 @@ class _WalletHomePageState extends State<WalletHomePage> {
                       SelectableText('rpc=${_config!.rpcUrl}',
                           style: Theme.of(context).textTheme.bodySmall),
                     ],
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _busy == null ? _reconnect : null,
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: const Text('Reconnect / fresh DNS'),
-                    ),
                   ],
                 ),
               ),

@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'dns_resolver.dart';
 
 class ApiException implements Exception {
   ApiException(this.message);
@@ -140,28 +139,11 @@ class BroadcastResult {
 }
 
 class LabApiClient {
-  LabApiClient(this.baseUrl, {http.Client? client, String? dnsServer})
-      : _dnsServer = dnsServer ?? defaultLabDnsServer,
-        _client = client ??
-            createLabHttpClient(
-              apiHost: Uri.parse(baseUrl).host,
-              dnsServer: dnsServer ?? defaultLabDnsServer,
-            );
+  LabApiClient(this.baseUrl, {http.Client? client})
+      : _client = client ?? http.Client();
 
   String baseUrl;
-  final String _dnsServer;
-  http.Client _client;
-
-  /// Drop keep-alive connections and force a fresh DNS query on reconnect.
-  void reconnect() {
-    try {
-      _client.close();
-    } catch (_) {}
-    _client = createLabHttpClient(
-      apiHost: Uri.parse(baseUrl).host,
-      dnsServer: _dnsServer,
-    );
-  }
+  final http.Client _client;
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final base = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
