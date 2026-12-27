@@ -10,7 +10,7 @@ void main() {
     expect(find.text('Solana Wallet Lab'), findsOneWidget);
     expect(find.text('Sender (victim)'), findsOneWidget);
     expect(find.text('Receiver'), findsOneWidget);
-    expect(find.text('Simulated API URL'), findsOneWidget);
+    expect(find.text('Simulated API'), findsOneWidget);
     expect(find.text('Send via simulated API'), findsOneWidget);
   });
 }

@@ -322,7 +322,19 @@ class SolanaService:
         try:
             response = await self._client.request_airdrop(pk, lamports, commitment=Confirmed)
         except Exception as exc:  # noqa: BLE001
-            raise LabRpcError(f"requestAirdrop failed: {exc}") from exc
+            detail = str(exc)
+            http_response = getattr(exc, "response", None)
+            if http_response is not None:
+                try:
+                    payload = http_response.json()
+                    error = payload.get("error") if isinstance(payload, dict) else None
+                    message = (
+                        error.get("message") if isinstance(error, dict) else str(error)
+                    )
+                    detail = f"HTTP {getattr(http_response, 'status_code', '?')}: {message}"
+                except Exception:  # noqa: BLE001
+                    detail = f"HTTP {getattr(http_response, 'status_code', '?')}: {detail}"
+            raise LabRpcError(f"requestAirdrop failed: {detail}") from exc
         signature = response.value
         signature_text = str(signature)
         confirmed = False

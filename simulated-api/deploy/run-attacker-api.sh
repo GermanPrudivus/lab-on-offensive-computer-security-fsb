@@ -35,8 +35,11 @@ bash "$API_DIR/deploy/gen-selfsigned-cert.sh" >/dev/null
 CERT="${SSL_CERTFILE:-$API_DIR/certs/cert.pem}"
 KEY="${SSL_KEYFILE:-$API_DIR/certs/key.pem}"
 PORT="${PORT:-443}"
-echo "[*] Attacker API: https://0.0.0.0:${PORT} (self-signed, $DOMAIN), role=$API_ROLE"
+# Default IPv4 (Kali lab interface is IPv4). For IPv6 dual-stack set HOST=::
+# with net.ipv6.bindv6only=0; uvicorn --host :: can otherwise be v6-only.
+HOST="${HOST:-0.0.0.0}"
+echo "[*] Attacker API: https://${HOST}:${PORT} (self-signed, $DOMAIN), role=$API_ROLE"
 echo "[*] Operator dashboard: https://127.0.0.1:${PORT}/attacker"
 exec "$API_DIR/.venv/bin/uvicorn" main:app \
-  --host "${HOST:-::}" --port "$PORT" \
+  --host "$HOST" --port "$PORT" \
   --ssl-certfile "$CERT" --ssl-keyfile "$KEY"

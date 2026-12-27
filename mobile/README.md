@@ -16,7 +16,7 @@ flutter run --dart-define=API_BASE_URL=http://api-lab.tera-finance.io
   normal VPS redirect can be stripped by the attack).
 - A `https://` override is possible via `--dart-define` and is expected to fail
   certificate validation during the attack (TLS held -> blocked result).
-- The app also has a small editable API URL field for local development.
+- The app auto-connects on launch and displays the API URL, cluster and RPC URL; use `--dart-define=API_BASE_URL=...` to override the URL for local development.
 
 ## Platform config (both configured)
 
@@ -36,9 +36,9 @@ flutter run --dart-define=API_BASE_URL=http://api-lab.tera-finance.io
    locally and stores them in SharedPreferences (`Ed25519HDKeyPair`). Reset
    wallets action available.
 2. Both wallets show live balances polled from `GET /api/v1/balances` every 5s.
-3. **Airdrop 1 SOL (devnet)** on Sender (devnet faucet via `/api/v1/airdrop`).
-   If the RPC faucet is closed/rate-limited, fund the Sender pubkey at
-   https://faucet.solana.com (devnet) and tap the balance refresh/retry.
+3. Copy the full Sender public key (tap the copy icon on the Sender card) and
+   fund it at https://faucet.solana.com (devnet). There is no in-app airdrop
+   button (the public devnet RPC faucet is closed).
 > **Devnet faucet note:** the public devnet RPC `requestAirdrop` endpoint may be
 > closed/rate-limited (`The RPC faucet is closed on this cluster`). If `/airdrop`
 > returns 502, fund the sender pubkey manually at https://faucet.solana.com

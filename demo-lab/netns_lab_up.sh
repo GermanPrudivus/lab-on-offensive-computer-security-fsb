@@ -161,7 +161,7 @@ nohup ip netns exec attacker env \
   SOLANA_RPC_URL="${SOLANA_RPC_URL:-https://api.devnet.solana.com}" \
   LOG_FILE="$STATE/attacker-requests.log" \
   ATTACKER_EVENTS_FILE="$STATE/attacker-events.log" \
-  "$UVICORN" main:app --app-dir "$API_DIR" --host :: --port 443 \
+  "$UVICORN" main:app --app-dir "$API_DIR" --host 0.0.0.0 --port 443 \
     --ssl-certfile "$CERT_DIR/cert.pem" --ssl-keyfile "$CERT_DIR/key.pem" \
   >"$STATE/attacker-api.log" 2>&1 &
 echo $! > "$STATE/attacker-api.pid"

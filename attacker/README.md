@@ -204,9 +204,10 @@ IPv6 parsing and dual-stack strip listener.
   defeats it; record that as a blocked result. No wallet-signing success is
   demonstrated by the tool itself.
 - IPv4 ARP; DNS AAAA is handled as above, but no IPv6 Neighbor Discovery/NDP
-  poisoning or forwarding is implemented. The strip proxy and attacker API can
-  bind dual-stack, but the iptables :80 REDIRECT is IPv4-only (no ip6tables
-  redirect); test and report what IPv6 traffic is/isn't intercepted.
+  poisoning or forwarding is implemented. Attacker API defaults to IPv4
+  (0.0.0.0); IPv6 binds require `HOST=::` with `net.ipv6.bindv6only=0`, and the
+  iptables :80 REDIRECT is IPv4-only (no ip6tables redirect); test and report
+  what IPv6 traffic is/isn't intercepted.
 - The `demo-lab` isolated netns harness needs `ATTACK_LAB_IGNORE_FORWARDING_CHECK=1`
   because intercepted DNS/stripped HTTP traffic is not forwarded (off by default).
 - Discovery targets every device on the local subnet. Optional nmap hints

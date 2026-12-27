@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
 import 'src/api_client.dart';
 import 'src/signing.dart';
 import 'src/wallet_store.dart';
@@ -10,7 +10,6 @@ const String _defaultApiUrl = String.fromEnvironment(
   'API_BASE_URL',
   defaultValue: 'http://api-lab.tera-finance.io',
 );
-const _apiUrlPrefKey = 'solana_wallet_lab.api_url';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,7 +42,6 @@ class WalletHomePage extends StatefulWidget {
 
 class _WalletHomePageState extends State<WalletHomePage> {
   late LabApiClient _api;
-  TextEditingController _apiUrlController = TextEditingController();
   final TextEditingController _amountController = TextEditingController(text: '0.01');
 
   LabWallets? _wallets;
@@ -63,25 +61,18 @@ class _WalletHomePageState extends State<WalletHomePage> {
   void initState() {
     super.initState();
     _api = LabApiClient(_defaultApiUrl);
-    _apiUrlController = TextEditingController(text: _defaultApiUrl);
     _bootstrap();
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _apiUrlController.dispose();
     _amountController.dispose();
     super.dispose();
   }
 
   Future<void> _bootstrap() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final storedUrl = prefs.getString(_apiUrlPrefKey);
-      final url = (storedUrl == null || storedUrl.isEmpty) ? _defaultApiUrl : storedUrl;
-      _api.baseUrl = url;
-      _apiUrlController.text = url;
       final wallets = await loadOrCreateWallets();
       if (!mounted) return;
       setState(() => _wallets = wallets);
@@ -94,7 +85,13 @@ class _WalletHomePageState extends State<WalletHomePage> {
 
   void _startPolling() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refreshBalances());
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_config == null) {
+        _loadConfig();
+      } else {
+        _refreshBalances();
+      }
+    });
     _refreshBalances();
   }
 
@@ -127,37 +124,6 @@ class _WalletHomePageState extends State<WalletHomePage> {
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
-    }
-  }
-
-  Future<void> _saveApiUrl() async {
-    final url = _apiUrlController.text.trim();
-    if (url.isEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_apiUrlPrefKey, url);
-    _api.baseUrl = url;
-    setState(() {
-      _prepared = null;
-      _result = null;
-    });
-    await _loadConfig();
-    await _refreshBalances();
-  }
-
-  Future<void> _airdropSender() async {
-    if (_wallets == null) return;
-    setState(() {
-      _busy = 'airdrop';
-      _error = null;
-    });
-    try {
-      await _api.requestAirdrop(_senderPubkey, 1.0);
-      if (mounted) setState(() => _activity = 'Airdrop requested: +1 SOL to sender');
-      await _refreshBalances();
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = null);
     }
   }
 
@@ -251,9 +217,6 @@ class _WalletHomePageState extends State<WalletHomePage> {
     return entry.error ?? 'unknown';
   }
 
-  String _short(String value) =>
-      value.length <= 18 ? value : '${value.substring(0, 8)}…${value.substring(value.length - 8)}';
-
   @override
   Widget build(BuildContext context) {
     final wallets = _wallets;
@@ -274,27 +237,22 @@ class _WalletHomePageState extends State<WalletHomePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Simulated API URL', style: TextStyle(fontWeight: FontWeight.bold)),
-                    TextField(
-                      controller: _apiUrlController,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        hintText: 'http://api-lab.tera-finance.io',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton(
-                      onPressed: _busy == null ? _saveApiUrl : null,
-                      child: const Text('Save & connect'),
-                    ),
-                    if (_config != null)
+                    const Text('Simulated API', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    SelectableText(_api.baseUrl, style: const TextStyle(fontFamily: 'monospace')),
+                    if (_config == null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text('connecting…'),
+                      )
+                    else ...[
                       Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          'cluster=${_config!.cluster} · rpc=${_config!.rpcUrl}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text('cluster=${_config!.cluster}'),
                       ),
+                      SelectableText('rpc=${_config!.rpcUrl}',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
                   ],
                 ),
               ),
@@ -303,19 +261,11 @@ class _WalletHomePageState extends State<WalletHomePage> {
             _WalletCard(
               title: 'Sender (victim)',
               pubkey: _senderPubkey,
-              shortPubkey: _short(_senderPubkey),
               balance: _balanceText(_senderPubkey),
-              action: (_config?.allowAirdrop == true && _busy == null)
-                  ? FilledButton.tonal(
-                      onPressed: _airdropSender,
-                      child: Text(_busy == 'airdrop' ? 'Airdropping…' : 'Airdrop 1 SOL (devnet)'),
-                    )
-                  : null,
             ),
             _WalletCard(
               title: 'Receiver',
               pubkey: _receiverPubkey,
-              shortPubkey: _short(_receiverPubkey),
               balance: _balanceText(_receiverPubkey),
             ),
             Align(
@@ -425,16 +375,12 @@ class _WalletCard extends StatelessWidget {
   const _WalletCard({
     required this.title,
     required this.pubkey,
-    required this.shortPubkey,
     required this.balance,
-    this.action,
   });
 
   final String title;
   final String pubkey;
-  final String shortPubkey;
   final String balance;
-  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -444,12 +390,34 @@ class _WalletCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            SelectableText(shortPubkey, style: const TextStyle(fontFamily: 'monospace')),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                IconButton(
+                  tooltip: 'Copy address',
+                  icon: const Icon(Icons.copy, size: 18),
+                  onPressed: pubkey.isEmpty
+                      ? null
+                      : () async {
+                          await Clipboard.setData(ClipboardData(text: pubkey));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('$title address copied')),
+                            );
+                          }
+                        },
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            SelectableText(
+              pubkey.isEmpty ? 'generating…' : pubkey,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
             const SizedBox(height: 8),
             Text(balance, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-            if (action != null) Padding(padding: const EdgeInsets.only(top: 8), child: action!),
           ],
         ),
       ),

@@ -92,13 +92,14 @@ class ThreadedWorker:
         thread = self._thread
         alive = bool(thread and thread.is_alive())
         if self._exception:
+            last_line = self._exception.strip().splitlines()[-1]
             return WorkerHealth(
                 self.name,
                 ok=False,
                 alive=alive,
-                detail="worker raised an exception",
+                detail=f"worker raised an exception: {last_line}",
                 last_heartbeat=self._last_heartbeat,
-                exception=self._exception.strip().splitlines()[-1],
+                exception=last_line,
             )
         if thread is None:
             return WorkerHealth(self.name, False, False, "not started")
