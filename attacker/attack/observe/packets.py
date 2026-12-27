@@ -14,7 +14,7 @@ cache contents, all-traffic coverage, or wallet signing.
 from __future__ import annotations
 
 import ipaddress
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from enum import Enum
 
@@ -213,6 +213,13 @@ class ObservationStore:
         while self._records and now - self._records[0].ts > self.retention_s:
             self._records.popleft()
 
+    @staticmethod
+    def _flow_summary(records: list[PacketObservation]) -> str:
+        counts = Counter(
+            f"{record.proto.lower()}/{record.dport}" for record in records
+        )
+        return ",".join(f"{name}:{count}" for name, count in counts.most_common(3))
+
     def verdict(
         self,
         now: float,
@@ -269,8 +276,9 @@ class ObservationStore:
             if wrong_iface:
                 return ForwardingVerdict(
                     ForwardingVerdictStatus.DEGRADED,
-                    f"forwarded phone traffic on unexpected interface "
-                    f"{wrong_iface[0].interface}, expected {expected_interface}",
+                    f"target {target_ip}: forwarded phone traffic on unexpected "
+                    f"interface {wrong_iface[0].interface}, expected "
+                    f"{expected_interface}",
                     last_seen_age,
                     len(inbound),
                     len(forwarded),
@@ -295,8 +303,9 @@ class ObservationStore:
                 )
             return ForwardingVerdict(
                 ForwardingVerdictStatus.DEGRADED,
-                f"{len(settled)} inbound phone packet(s) older than the correlation "
-                f"window were not forwarded on the expected path",
+                f"target {target_ip}: {len(settled)} inbound phone packet(s) older "
+                f"than the correlation window were not forwarded on the expected "
+                f"path (top flows: {self._flow_summary(settled) or 'n/a'})",
                 last_seen_age,
                 len(inbound),
                 len(forwarded),
