@@ -393,6 +393,7 @@ class AttackController:
         assert self.pinned is not None
         self.observations.own_ips = {self.pinned.address}
         self.observations.own_macs = {self.pinned.link_mac}
+        self.observations.set_local_subnet(self.pinned.subnet)
         self.reporter.event(f"pinned network: {self.pinned.describe()}", "Preflight")
         if self.pinned.ipv6_address:
             self.reporter.warning(
@@ -484,6 +485,7 @@ class AttackController:
             self.pinned = resolution.snapshot
             self.observations.own_ips = {self.pinned.address}
             self.observations.own_macs = {self.pinned.link_mac}
+            self.observations.set_local_subnet(self.pinned.subnet)
             self._setup_targets(resolution)
             self.reporter.event(f"pinned network: {self.pinned.describe()}", "Waiting")
             self.reporter.warning(

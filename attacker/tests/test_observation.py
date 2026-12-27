@@ -8,7 +8,7 @@ from attack.observe import (
     aggregate_verdicts,
 )
 
-from .helpers import ATTACKER_MAC, IFACE, PHONE_IP, observation
+from .helpers import ATTACKER_MAC, ENROLLED_MAC, IFACE, PHONE_IP, observation
 
 NOW = 1_700_000_000.0
 
@@ -79,6 +79,85 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(verdict.status, ForwardingVerdictStatus.FORWARDING)
         self.assertEqual(verdict.forwarded_count, 1)
         self.assertEqual(verdict.last_seen_age_s, 2.5)
+
+
+    def test_post_masquerade_forwarded_copy_correlates(self) -> None:
+        observations = store()
+        observations.set_local_subnet("192.168.48.0/22")
+        observations.observe(observation(NOW, sport=40000, dport=443), {PHONE_IP})
+        # After MASQUERADE the forwarded copy has Kali's source IP; correlate
+        # it by the external flow tuple.
+        observations.observe(
+            observation(
+                NOW + 0.5,
+                src_ip="192.168.48.10",
+                src_mac=ATTACKER_MAC,
+                dst_mac="02:00:00:00:00:fe",
+                sport=40000,
+                dport=443,
+                forwarded=True,
+            ),
+            {PHONE_IP},
+        )
+        verdict = observations.verdict(NOW + 3, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.FORWARDING)
+        self.assertEqual(verdict.forwarded_count, 1)
+
+    def test_own_maintenance_outbound_is_not_forwarding_evidence(self) -> None:
+        observations = store()
+        observations.set_local_subnet("192.168.48.0/22")
+        observations.observe(observation(NOW, sport=40000, dport=443), {PHONE_IP})
+        observations.observe(
+            observation(
+                NOW + 0.5,
+                src_ip="192.168.48.10",
+                dst_ip="203.0.113.99",
+                src_mac=ATTACKER_MAC,
+                dst_mac="02:00:00:00:00:fe",
+                sport=55555,
+                dport=8899,
+                forwarded=True,
+            ),
+            {PHONE_IP},
+        )
+        verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
+
+    def test_local_broadcast_multicast_and_own_traffic_are_ignored(self) -> None:
+        observations = store()
+        observations.set_local_subnet("192.168.48.0/22")
+        self.assertFalse(
+            observations.observe(
+                observation(NOW, dst_ip="192.168.48.20"), {PHONE_IP}
+            )
+        )
+        self.assertFalse(
+            observations.observe(
+                observation(
+                    NOW, dst_ip="192.168.48.10", src_mac=ENROLLED_MAC,
+                    dst_mac=ATTACKER_MAC,
+                ),
+                {PHONE_IP},
+            )
+        )
+        self.assertFalse(
+            observations.observe(
+                observation(
+                    NOW, dst_ip="255.255.255.255", proto="udp", sport=68, dport=68
+                ),
+                {PHONE_IP},
+            )
+        )
+        self.assertFalse(
+            observations.observe(
+                observation(
+                    NOW, dst_ip="224.0.0.251", proto="udp", sport=5353, dport=5353
+                ),
+                {PHONE_IP},
+            )
+        )
+        verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
 
     def test_silence_is_idle_not_success(self) -> None:
         verdict = store().verdict(NOW, PHONE_IP, IFACE)

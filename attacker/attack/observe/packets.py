@@ -1,14 +1,19 @@
 """Packet-metadata observation and forwarding evidence.
 
 Only observed packet metadata attributable to a discovered target contributes to
-a forwarding verdict. The tool's own traffic (its addresses/MACs) and unrelated
-packets are excluded. Silence means "idle/unverified", not success or failure.
-Observations describe the path during the observation window only: they do not
-prove the phone's ARP cache contents, all-traffic coverage, or wallet signing.
+a forwarding verdict. The tool's own maintenance traffic is excluded. DNS
+queries answered by the spoofer and HTTP redirected to the SSL-strip proxy are
+intentionally intercepted, not forwarding failures. Local-subnet, broadcast
+and multicast traffic is ignored because it never traverses the gateway.
+
+Silence means "idle/unverified", not success or failure. Observations describe
+the path during the observation window only; they do not prove the phone's ARP
+cache contents, all-traffic coverage, or wallet signing.
 """
 
 from __future__ import annotations
 
+import ipaddress
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
@@ -53,6 +58,15 @@ class ForwardingVerdict:
     forwarded_count: int
 
 
+def _flow_match_key(record: PacketObservation) -> tuple[str, str, int, int]:
+    """Match a post-MASQUERADE forwarded copy to the target's inbound flow.
+
+    SNAT changes the source IP (and only rarely the source port), so correlate
+    on destination IP/proto/ports plus the preserved source port.
+    """
+    return (record.dst_ip, record.proto.lower(), record.dport, record.sport)
+
+
 class ObservationStore:
     """Bounded, retained packet metadata. No packet bodies are stored."""
 
@@ -75,6 +89,7 @@ class ObservationStore:
         self.correlation_window_s = correlation_window_s
         self.intercept_dns = intercept_dns
         self.intercept_http = intercept_http
+        self.local_subnet: ipaddress.IPv4Network | None = None
         self._records: deque[PacketObservation] = deque(maxlen=max_records)
         self.excluded = 0
         self.intercepted = 0
@@ -85,25 +100,55 @@ class ObservationStore:
     def clear(self) -> None:
         self._records.clear()
 
+    def set_local_subnet(self, subnet: str | None) -> None:
+        self.local_subnet = (
+            ipaddress.IPv4Network(subnet, strict=False) if subnet else None
+        )
+
     def observe(self, observation: PacketObservation, target_ips: set[str]) -> bool:
         """Store an observation. Returns False when it is excluded/irrelevant."""
         self._prune(observation.ts)
-        if self._is_maintenance(observation, target_ips):
-            self.excluded += 1
-            return False
-        if self._is_intercepted(observation):
+
+        if not target_ips:
+            kind = "other"
+        elif self._is_intercepted(observation):
             # DNS spoofing and HTTP SSL-strip interception are intentional
             # on-path actions, not forwarding failures.
             self.intercepted += 1
             return False
-        if not target_ips:
-            kind = "other"
+        elif self._nonforwardable_destination(observation):
+            # Local-subnet / broadcast / multicast traffic never goes through
+            # the gateway; not evidence about forwarding.
+            self.excluded += 1
+            return False
+        elif observation.src_ip in self.own_ips:
+            # A forwarded copy leaving Kali after MASQUERADE has Kali's source
+            # IP. Keep it as a forwarded candidate; it only counts when it
+            # matches an inbound flow from a target in verdict(). Other own
+            # traffic will not correlate and is not success evidence.
+            if (
+                observation.dst_ip in self.own_ips
+                or observation.dst_ip in target_ips
+                or not observation.forwarded
+            ):
+                self.excluded += 1
+                return False
+            kind = "forwarded"
+        elif observation.dst_ip in self.own_ips:
+            # Traffic from targets to Kali itself (the attacker API) is not
+            # expected to be forwarded.
+            self.excluded += 1
+            return False
+        elif self._is_maintenance(observation, target_ips):
+            self.excluded += 1
+            return False
         elif observation.src_ip in target_ips:
-            kind = "phone-inbound"
-        elif observation.dst_ip in target_ips:
-            kind = "phone-return"
+            kind = "forwarded" if observation.forwarded else "phone-inbound"
         else:
-            kind = "other"
+            # Return/other traffic is not needed for forwarding evidence.
+            self.excluded += 1
+            return False
+
         stored = PacketObservation(**{**observation.__dict__, "kind": kind})
         self._records.append(stored)
         return True
@@ -116,6 +161,21 @@ class ObservationStore:
             return True  # HTTP redirected to the SSL-strip proxy
         return False
 
+    def _nonforwardable_destination(self, observation: PacketObservation) -> bool:
+        try:
+            dst = ipaddress.IPv4Address(observation.dst_ip)
+        except ipaddress.AddressValueError:
+            return True
+        if self.local_subnet is not None and dst in self.local_subnet:
+            return True
+        return (
+            dst.is_multicast
+            or dst.is_link_local
+            or dst.is_loopback
+            or dst.is_unspecified
+            or str(dst) == "255.255.255.255"
+        )
+
     def _is_maintenance(
         self, observation: PacketObservation, target_ips: set[str]
     ) -> bool:
@@ -127,8 +187,6 @@ class ObservationStore:
         except ValueError:
             src_mac = dst_mac = ""
         if src_mac in self.own_macs or dst_mac in self.own_macs:
-            # A forwarded copy carries the phone's IP source with our MAC as the
-            # Ethernet source; that is client traffic, not our maintenance traffic.
             if observation.src_ip in target_ips:
                 return False
             return True
@@ -147,19 +205,29 @@ class ObservationStore:
         self._prune(now)
         recent = [record for record in self._records if now - record.ts <= self.window_s]
         inbound = [
-            record for record in recent if record.kind == "phone-inbound" and record.ts <= now
-        ]
-        forwarded = [
             record
             for record in recent
-            if record.src_ip == target_ip and record.forwarded and record.ts <= now
+            if record.kind == "phone-inbound"
+            and record.src_ip == target_ip
+            and record.ts <= now
         ]
 
-        last_seen = max((record.ts for record in inbound), default=None)
-        last_seen_age = None if last_seen is None else max(0.0, now - last_seen)
-
         if inbound:
-            inbound_flows = {record.flow_key for record in inbound}
+            inbound_keys = {_flow_match_key(record) for record in inbound}
+            forwarded = [
+                record
+                for record in recent
+                if record.kind == "forwarded"
+                and record.forwarded
+                and record.ts <= now
+                and _flow_match_key(record) in inbound_keys
+            ]
+            last_seen = max(
+                (record.ts for record in inbound + forwarded), default=None
+            )
+            last_seen_age = (
+                None if last_seen is None else max(0.0, now - last_seen)
+            )
             settled = [
                 record
                 for record in inbound
@@ -168,17 +236,18 @@ class ObservationStore:
             correlated = [
                 record
                 for record in forwarded
-                if record.flow_key in inbound_flows
-                and any(
+                if any(
                     0 <= record.ts - source.ts <= self.correlation_window_s
                     for source in inbound
-                    if source.flow_key == record.flow_key
+                    if _flow_match_key(source) == _flow_match_key(record)
                 )
             ]
             wrong_iface = [
                 record
                 for record in forwarded
-                if expected_interface and record.interface and record.interface != expected_interface
+                if expected_interface
+                and record.interface
+                and record.interface != expected_interface
             ]
             if wrong_iface:
                 return ForwardingVerdict(
