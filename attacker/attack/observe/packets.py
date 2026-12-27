@@ -58,13 +58,13 @@ class ForwardingVerdict:
     forwarded_count: int
 
 
-def _flow_match_key(record: PacketObservation) -> tuple[str, str, int, int]:
+def _flow_match_key(record: PacketObservation) -> tuple[str, str, int]:
     """Match a post-MASQUERADE forwarded copy to the target's inbound flow.
 
-    SNAT changes the source IP (and only rarely the source port), so correlate
-    on destination IP/proto/ports plus the preserved source port.
+    SNAT changes the source IP and may remap the source port, so correlate on
+    destination IP/proto/destination port (not source IP or source port).
     """
-    return (record.dst_ip, record.proto.lower(), record.dport, record.sport)
+    return (record.dst_ip, record.proto.lower(), record.dport)
 
 
 class ObservationStore:
@@ -261,7 +261,7 @@ class ObservationStore:
                 record
                 for record in forwarded
                 if any(
-                    0 <= record.ts - source.ts <= self.correlation_window_s
+                    abs(record.ts - source.ts) <= self.correlation_window_s
                     for source in inbound
                     if _flow_match_key(source) == _flow_match_key(record)
                 )

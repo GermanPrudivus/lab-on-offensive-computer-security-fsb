@@ -176,6 +176,25 @@ class ObservationTests(unittest.TestCase):
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
 
+    def test_forwarded_copy_with_remapped_port_and_reordered_capture(self) -> None:
+        observations = store()
+        observations.set_local_subnet("192.168.48.0/22")
+        observations.observe(observation(NOW, sport=40000, dport=443), {PHONE_IP})
+        observations.observe(
+            observation(
+                NOW - 0.1,
+                src_ip="192.168.48.10",
+                src_mac=ATTACKER_MAC,
+                dst_mac="02:00:00:00:00:fe",
+                sport=55555,
+                dport=443,
+                forwarded=True,
+            ),
+            {PHONE_IP},
+        )
+        verdict = observations.verdict(NOW + 3, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.FORWARDING)
+
     def test_silence_is_idle_not_success(self) -> None:
         verdict = store().verdict(NOW, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
