@@ -208,8 +208,9 @@ IPv6 parsing and dual-stack strip listener.
   (0.0.0.0); IPv6 binds require `HOST=::` with `net.ipv6.bindv6only=0`, and the
   iptables :80 REDIRECT is IPv4-only (no ip6tables redirect); test and report
   what IPv6 traffic is/isn't intercepted.
-- The `demo-lab` isolated netns harness needs `ATTACK_LAB_IGNORE_FORWARDING_CHECK=1`
-  because intercepted DNS/stripped HTTP traffic is not forwarded (off by default).
+- Forwarding-consistency checks ignore intercepted DNS (UDP/TCP 53) and
+  stripped HTTP (TCP 80) traffic; all other target IPv4 traffic is expected to be
+  forwarded and missing forwarded copies cause Degraded.
 - Discovery targets every device on the local subnet. Optional nmap hints
   (`--fingerprint`) can suggest OS/vendor/ports, but they do not prove a
   device is a phone, own it, or run the app.

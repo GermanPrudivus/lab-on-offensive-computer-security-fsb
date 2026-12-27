@@ -64,6 +64,8 @@ class ObservationStore:
         retention_s: float,
         window_s: float,
         correlation_window_s: float,
+        intercept_dns: bool = True,
+        intercept_http: bool = True,
     ) -> None:
         self.own_ips = {ip.strip() for ip in own_ips if ip}
         self.own_macs = {normalize_mac(mac) for mac in own_macs if mac}
@@ -71,8 +73,11 @@ class ObservationStore:
         self.retention_s = retention_s
         self.window_s = window_s
         self.correlation_window_s = correlation_window_s
+        self.intercept_dns = intercept_dns
+        self.intercept_http = intercept_http
         self._records: deque[PacketObservation] = deque(maxlen=max_records)
         self.excluded = 0
+        self.intercepted = 0
 
     def __len__(self) -> int:
         return len(self._records)
@@ -86,6 +91,11 @@ class ObservationStore:
         if self._is_maintenance(observation, target_ips):
             self.excluded += 1
             return False
+        if self._is_intercepted(observation):
+            # DNS spoofing and HTTP SSL-strip interception are intentional
+            # on-path actions, not forwarding failures.
+            self.intercepted += 1
+            return False
         if not target_ips:
             kind = "other"
         elif observation.src_ip in target_ips:
@@ -97,6 +107,14 @@ class ObservationStore:
         stored = PacketObservation(**{**observation.__dict__, "kind": kind})
         self._records.append(stored)
         return True
+
+    def _is_intercepted(self, observation: PacketObservation) -> bool:
+        proto = observation.proto.lower()
+        if self.intercept_dns and proto in ("udp", "tcp") and observation.dport == 53:
+            return True  # DNS query answered by the spoofer
+        if self.intercept_http and proto == "tcp" and observation.dport == 80:
+            return True  # HTTP redirected to the SSL-strip proxy
+        return False
 
     def _is_maintenance(
         self, observation: PacketObservation, target_ips: set[str]

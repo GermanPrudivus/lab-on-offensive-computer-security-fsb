@@ -61,16 +61,17 @@ Sender lacks SOL (faucet rate limits may need a retry).
 
 ```bash
 cd attacker
-sudo env ATTACK_LAB_IGNORE_FORWARDING_CHECK=1 ip netns exec attacker \
+sudo ip netns exec attacker \
   python3 -m attack run --authorized --ssl-strip \
   --domain api-lab.tera-finance.io --interface lab0 --expected-subnet 10.0.0.0/24
 ```
 
 - No `--vps-ip`: the attack auto-detects Kali's pinned-interface IP inside the
   attacker namespace (`10.0.0.3`) and uses it for DNS answers + strip upstream.
-- `ATTACK_LAB_IGNORE_FORWARDING_CHECK=1` is required in this isolated lab:
-  spoofed DNS/stripped HTTP are intercepted, not forwarded, so the default
-  forwarding-consistency check would falsely degrade. Off by default.
+- DNS queries (UDP/TCP 53) and HTTP port 80 redirected to the SSL-strip proxy
+  are excluded from the forwarding-consistency check: they are intentionally
+  intercepted, not forwarding failures. All other target IPv4 traffic should be
+  forwarded by Kali; if it is not, the controller enters Degraded.
 - Wait for `state=Running ... workers=forwarding:ok,arp_dns:ok,ssl_strip:ok`.
 
 ### 4. Attack run of the victim (terminal 3)

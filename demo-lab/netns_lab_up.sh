@@ -190,11 +190,12 @@ cat <<EOF
 
 2) START THE ATTACK (terminal 2):
    cd "$REPO_ATTACKER"
-   sudo env ATTACK_LAB_IGNORE_FORWARDING_CHECK=1 ip netns exec attacker \\
+   sudo ip netns exec attacker \\
        python3 -m attack run --authorized --ssl-strip \\
        --domain $DOMAIN --interface lab0 --expected-subnet 10.0.0.0/24
    # no --vps-ip: auto-detected Kali IP inside attacker ns is $ATK
    # wait until: state=Running ... workers=forwarding:ok,arp_dns:ok,ssl_strip:ok
+   # intercepted DNS/HTTP are excluded from the forwarding check; other IPv4 traffic must forward.
 
 3) ATTACK RUN OF THE VICTIM (after ~10s, same domain/URL):
    sudo ip netns exec victim "$API_PY" "$HERE/victim.py" --base-url http://$DOMAIN

@@ -196,6 +196,8 @@ class AttackController:
             retention_s=config.limits.observation_retention_s,
             window_s=config.limits.observation_window_s,
             correlation_window_s=config.limits.correlation_window_s,
+            intercept_dns="arp_dns" in config.workers,
+            intercept_http=config.lab.enable_ssl_strip,
         )
         self.observation_verdict: ForwardingVerdict | None = None
         self.target_verdicts: list[ForwardingVerdict] = []
@@ -873,28 +875,10 @@ class AttackController:
 
         self.observation_verdict = self._observe(now)
         if self.observation_verdict.status is ForwardingVerdictStatus.DEGRADED:
-            # Lab escape hatch, OFF by default. In an isolated single-victim lab
-            # the forwarding-consistency check produces false negatives: spoofed
-            # DNS and stripped HTTP are intercepted (never forwarded) and there
-            # is no other traffic to correlate, so the attacker looks like it is
-            # black-holing even though it is on-path. A real deployment has a
-            # realistic traffic mix and keeps this check meaningful. When the
-            # operator explicitly sets ATTACK_LAB_IGNORE_FORWARDING_CHECK, treat
-            # the verdict as advisory instead of degrading.
-            if os.environ.get("ATTACK_LAB_IGNORE_FORWARDING_CHECK"):
-                if not getattr(self, "_forwarding_advisory_logged", False):
-                    self.reporter.warning(
-                        "forwarding-consistency check is advisory "
-                        "(ATTACK_LAB_IGNORE_FORWARDING_CHECK set); "
-                        f"would have degraded: {self.observation_verdict.detail}",
-                        self.state.value,
-                    )
-                    self._forwarding_advisory_logged = True
-            else:
-                self._enter_degraded(
-                    f"observations inconsistent: {self.observation_verdict.detail}"
-                )
-                return
+            self._enter_degraded(
+                f"observations inconsistent: {self.observation_verdict.detail}"
+            )
+            return
 
         status = self.status()
         verdict = self.observation_verdict

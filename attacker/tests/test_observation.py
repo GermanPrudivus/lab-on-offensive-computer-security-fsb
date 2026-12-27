@@ -117,6 +117,27 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
         self.assertIn("unexpected interface", verdict.detail)
 
+    def test_dns_and_http_interception_is_not_a_forwarding_failure(self) -> None:
+        observations = store()
+        observations.observe(
+            observation(NOW, proto="udp", dport=53, sport=50000), {PHONE_IP}
+        )
+        observations.observe(
+            observation(NOW, proto="tcp", dport=80, sport=50001), {PHONE_IP}
+        )
+        self.assertEqual(len(observations), 0)
+        self.assertEqual(observations.intercepted, 2)
+        verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
+
+    def test_other_ip_traffic_not_forwarded_is_still_degraded(self) -> None:
+        observations = store()
+        observations.observe(
+            observation(NOW, proto="tcp", dport=443, sport=50002), {PHONE_IP}
+        )
+        verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
+
     def test_retention_and_capacity_are_bounded(self) -> None:
         observations = store()
         for index in range(10):
