@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solana_wallet_lab/main.dart';
@@ -11,6 +12,8 @@ void main() {
     expect(find.text('Sender (victim)'), findsOneWidget);
     expect(find.text('Receiver'), findsOneWidget);
     expect(find.text('Simulated API'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pump();
     expect(find.text('Send via simulated API'), findsOneWidget);
   });
 }

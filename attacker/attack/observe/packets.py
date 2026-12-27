@@ -77,6 +77,9 @@ class ObservationStore:
     def __len__(self) -> int:
         return len(self._records)
 
+    def clear(self) -> None:
+        self._records.clear()
+
     def observe(self, observation: PacketObservation, target_ips: set[str]) -> bool:
         """Store an observation. Returns False when it is excluded/irrelevant."""
         self._prune(observation.ts)

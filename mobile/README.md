@@ -17,6 +17,7 @@ flutter run --dart-define=API_BASE_URL=http://api-lab.tera-finance.io
 - A `https://` override is possible via `--dart-define` and is expected to fail
   certificate validation during the attack (TLS held -> blocked result).
 - The app auto-connects on launch and displays the API URL, cluster and RPC URL; use `--dart-define=API_BASE_URL=...` to override the URL for local development.
+- **Reconnect / fresh DNS** closes keep-alive connections and re-resolves the API hostname by querying the lab DNS server directly (`--dart-define=LAB_DNS_SERVER=...`, default `192.168.88.1`), bypassing the phone OS DNS cache. During the attack the poisoned gateway routes this DNS query to Kali's spoofer, so it returns the attacker IP.
 
 ## Platform config (both configured)
 

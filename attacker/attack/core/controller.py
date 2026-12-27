@@ -956,6 +956,7 @@ class AttackController:
                 )
                 if not self.config.dry_run:
                     try:
+                        self.observations.clear()
                         self._restart_arp_worker()
                     except Exception as exc:  # noqa: BLE001
                         self._enter_degraded(f"target-change worker replacement failed: {exc}")
