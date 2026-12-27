@@ -159,6 +159,23 @@ class ObservationTests(unittest.TestCase):
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
 
+
+    def test_target_frame_not_addressed_to_kali_is_not_inbound(self) -> None:
+        observations = store()
+        observations.set_local_subnet("192.168.48.0/22")
+        self.assertFalse(
+            observations.observe(
+                observation(
+                    NOW,
+                    src_mac=ENROLLED_MAC,
+                    dst_mac="02:00:00:00:00:fe",
+                ),
+                {PHONE_IP},
+            )
+        )
+        verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
+
     def test_silence_is_idle_not_success(self) -> None:
         verdict = store().verdict(NOW, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)

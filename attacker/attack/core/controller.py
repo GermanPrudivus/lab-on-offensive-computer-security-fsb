@@ -724,6 +724,8 @@ class AttackController:
             domain=self.config.lab.domain,
             vps_ip=self.attack_ip,
             ipv6_address=self.pinned.ipv6_address,
+            attacker_ip=self.pinned.address,
+            subnet=self.pinned.subnet,
             arp_interval_s=self.config.lab.arp_interval_s,
         )
         return ArpDnsWorker(params, self.clock, on_observation=self._on_observation)

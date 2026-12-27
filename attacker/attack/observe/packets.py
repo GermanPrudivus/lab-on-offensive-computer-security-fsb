@@ -143,7 +143,24 @@ class ObservationStore:
             self.excluded += 1
             return False
         elif observation.src_ip in target_ips:
-            kind = "forwarded" if observation.forwarded else "phone-inbound"
+            if observation.forwarded:
+                kind = "forwarded"
+            else:
+                try:
+                    dst_mac = (
+                        normalize_mac(observation.dst_mac)
+                        if observation.dst_mac
+                        else ""
+                    )
+                except ValueError:
+                    dst_mac = ""
+                if dst_mac and dst_mac not in self.own_macs:
+                    # Seen in promiscuous mode but addressed to another L2 hop
+                    # (e.g. the real gateway): it bypassed our MITM path and is
+                    # not an intercepted client flow.
+                    self.excluded += 1
+                    return False
+                kind = "phone-inbound"
         else:
             # Return/other traffic is not needed for forwarding evidence.
             self.excluded += 1
