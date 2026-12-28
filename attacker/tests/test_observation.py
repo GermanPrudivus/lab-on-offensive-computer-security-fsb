@@ -106,7 +106,11 @@ class ObservationTests(unittest.TestCase):
     def test_own_maintenance_outbound_is_not_forwarding_evidence(self) -> None:
         observations = store()
         observations.set_local_subnet("192.168.48.0/22")
-        observations.observe(observation(NOW, sport=40000, dport=443), {PHONE_IP})
+        for index in range(3):
+            observations.observe(
+                observation(NOW + index * 0.1, sport=40000 + index, dport=443),
+                {PHONE_IP},
+            )
         observations.observe(
             observation(
                 NOW + 0.5,
@@ -210,10 +214,20 @@ class ObservationTests(unittest.TestCase):
 
     def test_unforwarded_settled_traffic_is_degraded(self) -> None:
         observations = store()
-        observations.observe(observation(NOW), {PHONE_IP})
+        for index in range(3):
+            observations.observe(
+                observation(NOW + index * 0.1, sport=41000 + index), {PHONE_IP}
+            )
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
         self.assertIn("not forwarded", verdict.detail)
+
+    def test_single_transient_unforwarded_packet_is_not_degraded(self) -> None:
+        observations = store()
+        observations.observe(observation(NOW), {PHONE_IP})
+        verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
+        self.assertIn("below transient threshold", verdict.detail)
 
     def test_forwarded_on_unexpected_interface_is_degraded(self) -> None:
         observations = store()
@@ -247,9 +261,11 @@ class ObservationTests(unittest.TestCase):
 
     def test_other_ip_traffic_not_forwarded_is_still_degraded(self) -> None:
         observations = store()
-        observations.observe(
-            observation(NOW, proto="tcp", dport=443, sport=50002), {PHONE_IP}
-        )
+        for index in range(3):
+            observations.observe(
+                observation(NOW + index * 0.1, proto="tcp", dport=443, sport=50002 + index),
+                {PHONE_IP},
+            )
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
 

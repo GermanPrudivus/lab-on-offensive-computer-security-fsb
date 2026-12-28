@@ -324,7 +324,10 @@ class DegradedAndRecoveryTests(LifecycleTestCase):
         harness = self.harness()
         controller = harness.to_running()
         now = harness.clock.now()
-        controller.observations.observe(observation(now - 10, sport=1234), {PHONE_IP})
+        for index in range(3):
+            controller.observations.observe(
+                observation(now - 10, sport=1234 + index), {PHONE_IP}
+            )
         harness.tick()
         self.assertEqual(controller.state, AttackState.DEGRADED)
         self.assertIn("not forwarded", harness.output())

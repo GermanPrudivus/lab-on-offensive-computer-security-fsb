@@ -80,6 +80,7 @@ class ObservationStore:
         correlation_window_s: float,
         intercept_dns: bool = True,
         intercept_http: bool = True,
+        min_unforwarded_to_degrade: int = 3,
     ) -> None:
         self.own_ips = {ip.strip() for ip in own_ips if ip}
         self.own_macs = {normalize_mac(mac) for mac in own_macs if mac}
@@ -89,6 +90,7 @@ class ObservationStore:
         self.correlation_window_s = correlation_window_s
         self.intercept_dns = intercept_dns
         self.intercept_http = intercept_http
+        self.min_unforwarded_to_degrade = max(1, int(min_unforwarded_to_degrade))
         self.local_subnet: ipaddress.IPv4Network | None = None
         self._records: deque[PacketObservation] = deque(maxlen=max_records)
         self.excluded = 0
@@ -297,6 +299,15 @@ class ObservationStore:
                     ForwardingVerdictStatus.IDLE,
                     f"{len(inbound)} inbound phone packet(s) awaiting a forwarded copy "
                     f"(correlation window {self.correlation_window_s:.1f}s)",
+                    last_seen_age,
+                    len(inbound),
+                    len(forwarded),
+                )
+            if len(settled) < self.min_unforwarded_to_degrade:
+                return ForwardingVerdict(
+                    ForwardingVerdictStatus.IDLE,
+                    f"target {target_ip}: {len(settled)} unforwarded packet(s) "
+                    f"below transient threshold {self.min_unforwarded_to_degrade}",
                     last_seen_age,
                     len(inbound),
                     len(forwarded),
