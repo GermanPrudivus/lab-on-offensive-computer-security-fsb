@@ -871,7 +871,7 @@ class AttackController:
             self.target_refresh = refresh
             self._last_target_poll = now
             self._report_target_changes(refresh)
-            if not self._apply_running_targets(refresh):
+            if not self._apply_running_targets(refresh, now):
                 return
 
         if now - self._last_health_check >= max(
@@ -941,7 +941,7 @@ class AttackController:
             },
         )
 
-    def _apply_running_targets(self, refresh: TargetRefresh) -> bool:
+    def _apply_running_targets(self, refresh: TargetRefresh, now: float) -> bool:
         if refresh.usable:
             if refresh.retry_exhausted:
                 self.reason = "retry budget exhausted; re-arm required"
@@ -956,6 +956,10 @@ class AttackController:
                 if not self.config.dry_run:
                     try:
                         self.observations.clear()
+                        # New/changed targets need their own journaled DNS-drop
+                        # rule (and any missing attack rules re-applied) before
+                        # restarting the ARP/DNS worker.
+                        self._ensure_attack_changes(now)
                         self._restart_arp_worker()
                     except Exception as exc:  # noqa: BLE001
                         self._enter_degraded(f"target-change worker replacement failed: {exc}")
