@@ -66,7 +66,13 @@ class ActivationAndCleanupTests(LifecycleTestCase):
 
     def test_preexisting_forwarding_and_rule_are_preserved(self) -> None:
         host = FakeHost(
-            forwarding=1, rules={("nat", "POSTROUTING"): ["-o wlan0 -j MASQUERADE"]}
+            forwarding=1,
+            rules={
+                ("nat", "POSTROUTING"): ["-o wlan0 -j MASQUERADE"],
+                ("filter", "FORWARD"): [
+                    f"-s {PHONE_IP}/32 -p udp -m udp --dport 53 -j DROP"
+                ],
+            },
         )
         harness = self.harness(host=host)
         controller = harness.to_running()

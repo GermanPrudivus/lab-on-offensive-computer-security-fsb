@@ -779,6 +779,17 @@ class AttackController:
             self._ensure_rule(
                 "nat", "PREROUTING", self.config.lab.dns_redirect_spec, now
             )
+        if "arp_dns" in self.config.workers and self.targets is not None:
+            # Intercepted UDP/53 queries must not also reach the real resolver
+            # (the spoofer answers the configured domain; non-target queries
+            # are re-sent by arp_dns). Journaled and removed on cleanup.
+            for target in self.targets.current_targets:
+                self._ensure_rule(
+                    "filter",
+                    "FORWARD",
+                    f"-s {target.ip}/32 -p udp -m udp --dport 53 -j DROP",
+                    now,
+                )
         if self.config.lab.enable_ssl_strip:
             self._ensure_rule(
                 "nat",

