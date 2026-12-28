@@ -320,17 +320,17 @@ class DegradedAndRecoveryTests(LifecycleTestCase):
         self.assertFalse(controller.supervisor.instances)
         self.assertEqual(harness.host.gateway_restores, [])
 
-    def test_unforwarded_target_traffic_degrades(self) -> None:
+    def test_unforwarded_target_traffic_does_not_abort_attack(self) -> None:
         harness = self.harness()
         controller = harness.to_running()
         now = harness.clock.now()
-        for index in range(3):
+        for index in range(5):
             controller.observations.observe(
                 observation(now - 10, sport=1234 + index), {PHONE_IP}
             )
         harness.tick()
-        self.assertEqual(controller.state, AttackState.DEGRADED)
-        self.assertIn("not forwarded", harness.output())
+        self.assertEqual(controller.state, AttackState.RUNNING)
+        self.assertIn("forwarding not verified", (controller.observation_verdict.detail if controller.observation_verdict else ""))
 
 
 class AutoIpTests(LifecycleTestCase):

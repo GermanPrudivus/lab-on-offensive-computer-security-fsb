@@ -303,20 +303,17 @@ class ObservationStore:
                     len(inbound),
                     len(forwarded),
                 )
-            if len(settled) < self.min_unforwarded_to_degrade:
-                return ForwardingVerdict(
-                    ForwardingVerdictStatus.IDLE,
-                    f"target {target_ip}: {len(settled)} unforwarded packet(s) "
-                    f"below transient threshold {self.min_unforwarded_to_degrade}",
-                    last_seen_age,
-                    len(inbound),
-                    len(forwarded),
-                )
+            # Forwarding verification is positive-evidence based: once we have
+            # seen correlated forwarded copies we report FORWARDING above.
+            # Individual unforwarded packets (drops, retransmits, neighbor
+            # resolution, capture misses) are normal on a live network and must
+            # not abort the attack; a missing/disabled ip_forward or NAT rule is
+            # caught by ForwardingMaintenanceWorker.
             return ForwardingVerdict(
-                ForwardingVerdictStatus.DEGRADED,
-                f"target {target_ip}: {len(settled)} inbound phone packet(s) older "
-                f"than the correlation window were not forwarded on the expected "
-                f"path (top flows: {self._flow_summary(settled) or 'n/a'})",
+                ForwardingVerdictStatus.IDLE,
+                f"target {target_ip}: {len(settled)} inbound packet(s) without a "
+                f"correlated forwarded copy yet (top flows: "
+                f"{self._flow_summary(settled) or 'n/a'}); forwarding not verified",
                 last_seen_age,
                 len(inbound),
                 len(forwarded),

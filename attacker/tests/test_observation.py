@@ -125,7 +125,7 @@ class ObservationTests(unittest.TestCase):
             {PHONE_IP},
         )
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
-        self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
 
     def test_local_broadcast_multicast_and_own_traffic_are_ignored(self) -> None:
         observations = store()
@@ -212,22 +212,15 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
         self.assertIn("awaiting", verdict.detail)
 
-    def test_unforwarded_settled_traffic_is_degraded(self) -> None:
+    def test_unforwarded_traffic_is_idle_not_degraded(self) -> None:
         observations = store()
-        for index in range(3):
+        for index in range(5):
             observations.observe(
                 observation(NOW + index * 0.1, sport=41000 + index), {PHONE_IP}
             )
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
-        self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
-        self.assertIn("not forwarded", verdict.detail)
-
-    def test_single_transient_unforwarded_packet_is_not_degraded(self) -> None:
-        observations = store()
-        observations.observe(observation(NOW), {PHONE_IP})
-        verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
-        self.assertIn("below transient threshold", verdict.detail)
+        self.assertIn("forwarding not verified", verdict.detail)
 
     def test_forwarded_on_unexpected_interface_is_degraded(self) -> None:
         observations = store()
@@ -259,7 +252,7 @@ class ObservationTests(unittest.TestCase):
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
         self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
 
-    def test_other_ip_traffic_not_forwarded_is_still_degraded(self) -> None:
+    def test_other_ip_traffic_without_forwarded_evidence_is_idle(self) -> None:
         observations = store()
         for index in range(3):
             observations.observe(
@@ -267,7 +260,7 @@ class ObservationTests(unittest.TestCase):
                 {PHONE_IP},
             )
         verdict = observations.verdict(NOW + 10, PHONE_IP, IFACE)
-        self.assertEqual(verdict.status, ForwardingVerdictStatus.DEGRADED)
+        self.assertEqual(verdict.status, ForwardingVerdictStatus.IDLE)
 
     def test_retention_and_capacity_are_bounded(self) -> None:
         observations = store()
