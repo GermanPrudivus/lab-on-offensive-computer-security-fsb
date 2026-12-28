@@ -100,7 +100,7 @@ class ArpDnsParams:
     ipv6_address: str = ""
     attacker_ip: str = ""
     subnet: str = ""
-    arp_interval_s: float = 2.0
+    arp_interval_s: float = 0.25
     mac_recheck_interval_s: float = 30.0
     pending_recheck_interval_s: float = 5.0
 

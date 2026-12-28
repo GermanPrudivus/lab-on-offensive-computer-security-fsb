@@ -100,7 +100,7 @@ class DiscoveryConfig:
 class LabConfig:
     domain: str = DEFAULT_DOMAIN
     vps_ip: str = DEFAULT_VPS_IP
-    arp_interval_s: float = 2.0
+    arp_interval_s: float = 0.25
     enable_nat: bool = True
     enable_dns_redirect: bool = False
     dns_redirect_spec: str = (
